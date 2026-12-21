@@ -91,6 +91,18 @@ export async function pdfCoToJpg(
   });
 }
 
+/** Convert PDF pages to PNG images. Returns a URL to a ZIP of images. */
+export async function pdfCoToPng(
+  fileUrl: string,
+  options: { pages?: string; resolution?: number } = {}
+): Promise<string> {
+  return runJob("/pdf/convert/to/png", {
+    url: fileUrl,
+    pages: options.pages ?? "0-",        // all pages
+    resolution: options.resolution ?? 150,
+  });
+}
+
 /** Run OCR on a scanned PDF to make it searchable. Returns a URL to the searchable PDF. */
 export async function pdfCoOcr(fileUrl: string, language = "eng"): Promise<string> {
   return runJob("/pdf/makesearchable", {
