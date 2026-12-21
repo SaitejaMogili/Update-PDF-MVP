@@ -55,6 +55,7 @@ Fix BUG-001/012 (database security) — smallest change, biggest risk.
 - 15 synthetic sample PDFs in `docs/samples/cheque/` (opened with pdf-lib, pdf.js and visually inspected).
 - Results: 101/101 tests (67 old + 34 cheque), `tsc` clean, production build passes and traces the fonts, lint unchanged (10 errors / 6 warnings, all pre-existing, none in changed files).
 - Not done: signed-in browser test, physical print test, ₹ glyph, Indian CTS layout.
+- **Commit:** `171d390` "Fix cheque printing (BUG-002) and document billing direction" (32 files; not pushed).
 
 ---
 
