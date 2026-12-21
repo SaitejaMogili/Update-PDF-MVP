@@ -1,0 +1,164 @@
+# UpdatePDF — Feature Audit
+
+**Audit date:** 2026-12-22 · **Code version:** `main` @ `8a4b77f` · **Auditor:** Claude (CTO/QA role)
+
+## How features were tested
+
+| Method | What it proves |
+|---|---|
+| **Engine test** | The tool's processing code was run directly on synthetic PDFs (pdf-lib locally, or real PDF.co API calls) and the output file was opened and checked. |
+| **API test** | The endpoint was called over HTTP against the running dev server. |
+| **Browser test** | The page was loaded in a real browser (desktop + 375px mobile). |
+| **Code review** | Code was read only. **Never used to mark a feature GREEN.** |
+
+**Not yet done:** full logged-in browser flow (upload → process → download). Signing in goes through Supabase Auth (a remote service), which Claude is not permitted to sign into — the founder must sign in for that pass. See `LAUNCH_CHECKLIST.md` → "Manual test script".
+
+## Status key
+
+- 🟢 **GREEN** — functionally tested and working (engine-level unless stated)
+- 🟡 **YELLOW** — implemented but incomplete or not yet tested end-to-end
+- 🔴 **RED** — broken (a test failed)
+- ⚪ **GREY** — missing, or blocked by missing configuration
+
+> Every 🟢 below is **engine-tested**, not yet end-to-end through the UI. A feature becomes "launch-ready" only after the logged-in manual pass.
+
+## Summary
+
+| Status | Count |
+|---|---|
+| 🟢 GREEN (engine) | 22 |
+| 🟡 YELLOW | 9 |
+| 🔴 RED | 13 (from 8 distinct bugs) |
+| ⚪ GREY | 14 |
+
+(Counted per row in sections 1–9; platform checks in section 10 are listed separately.)
+
+---
+
+## 1. PDF manipulation tools (pdf-lib, run on server)
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Cost / run | Priority |
+|---|---|---|---|---|---|---|---|---|---|
+| Merge | ✅ | ✅ | Engine | 🟢 2+3 pages → 5; corrupt file rejected | — | — | — | ~$0 (server CPU) | P0 |
+| Split | ✅ | ✅ | Engine | 🟢 page-range parsing + output correct | — | — | — | ~$0 | P0 |
+| Rotate | ✅ | ✅ | Engine | 🟢 all pages rotated 90° | — | — | — | ~$0 | P0 |
+| Delete pages | ✅ | ✅ | Engine | 🟢 5 → 3 pages; "delete all" rejected | — | — | — | ~$0 | P0 |
+| Extract pages | ✅ | ✅ | Engine | 🟢 | — | — | — | ~$0 | P0 |
+| Reorder pages | ✅ | ✅ | Engine | 🟢 | — | — | — | ~$0 | P1 |
+| Duplicate pages | ✅ | ✅ | Engine | 🟢 | — | — | — | ~$0 | P2 |
+| Add blank page | ✅ | ✅ | Engine | 🟢 | — | — | — | ~$0 | P2 |
+| Page numbers | ✅ | ✅ | Engine | 🟢 | — | — | — | ~$0 | P1 |
+| Watermark | ✅ | ✅ | Engine | 🟢 (with UI colour format) | — | BUG-016 (no colour validation) | 0.5h | ~$0 | P1 |
+| Sign PDF | ❌ | lib only | — | ⚪ no page/route | — | — | — | — | P3 |
+
+## 2. Conversion tools
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Cost / run* | Priority |
+|---|---|---|---|---|---|---|---|---|---|
+| JPG → PDF | ✅ | ✅ | Engine (PNG input) | 🟢 | — | — | — | ~$0 | P0 |
+| PNG → PDF | ✅ | shares JPG route | Engine | 🟢 | — | — | — | ~$0 | P1 |
+| PDF → JPG | ✅ | ✅ | Engine (PDF.co) | 🔴 saves a JSON list of links as ".zip" | — | BUG-007 | 1–2h | 25 PDF.co credits (2 pages) | P0 |
+| PDF → PNG | ✅ | ✅ | Engine (PDF.co) | 🔴 same as above | — | BUG-007 | (with above) | 25 credits | P2 |
+| PDF → Word | ✅ | ✅ | Engine (PDF.co) | 🔴 PDF.co returns 404 (wrong endpoint) | — | BUG-005 | 1h | — | P0 |
+| PDF → Text | ✅ | ✅ | Engine | 🟡 pdf.js worker error in isolated test — confirm in app | — | BUG-009 (likely) | 1–2h | ~$0 | P1 |
+| Compress | ✅ | ✅ | Engine (PDF.co) | 🔴 timed out after 60s on a 2-page file | — | BUG-006 | 1–2h | — | P0 |
+| Protect (password) | ✅ | ✅ | Engine (PDF.co) | 🟢 valid PDF returned | — | — | — | 25 credits | P1 |
+| Word/Excel/PPT → PDF, PDF → Excel/PPT, HTML → PDF | ❌ | partial lib | — | ⚪ not built | — | — | — | — | P3 (post-beta) |
+
+\* PDF.co credits measured on this account (10,000 credits available on 2026-12-22). Dollar cost depends on your PDF.co plan — divide plan price by plan credits.
+
+## 3. OCR & editing
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Cost / run | Priority |
+|---|---|---|---|---|---|---|---|---|---|
+| OCR | ✅ | ✅ | Engine (PDF.co) | 🟢 searchable PDF returned | — | — | — | **100 credits** (2 pages) — most expensive tool | P1 |
+| Edit PDF (add text/image) | ✅ | ✅ | Engine (PDF.co) | 🔴 saves PDF.co's JSON link file as the PDF | — | BUG-008 | 1h | 25 credits | P1 |
+| Fill PDF Form | ✅ | ✅ | Engine (PDF.co) | 🔴 PDF.co returns 404 (`/pdf/form/fill` doesn't exist) | — | BUG-005 | 1–2h | — | P2 |
+
+## 4. AI tools
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Est. cost | Priority |
+|---|---|---|---|---|---|---|---|---|---|
+| Chat with PDF | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | BUG-009 may affect ingest | 2h test | Not measurable yet | P1 |
+| Summarize | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | BUG-009 may affect | 1h test | Not measurable yet | P1 |
+| Translate | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | BUG-009; non-Latin output likely hits BUG-003 | 1h test | Not measurable yet | P2 |
+| Health Score | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | BUG-009 may affect | 1h test | Not measurable yet | P2 |
+| Voice → Document | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` (Whisper + GPT) | — | 1h test | Not measurable yet | P3 |
+
+Note: the AI tools use **OpenAI** (not Anthropic, despite `ANTHROPIC_API_KEY` being referenced in `lib/anthropic.ts`).
+
+## 5. Document Brain
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Priority |
+|---|---|---|---|---|---|---|---|---|
+| Workspaces (create/list/delete) | ✅ | ✅ | API: 401 without login ✅ | 🟡 logged-in flow untested | — | — | 1h test | P3 |
+| Add documents / indexing | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` (embeddings) | BUG-009 may affect | 2h test | P3 |
+| Cross-doc search | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | — | — | P3 |
+| Multi-doc chat | ✅ | ✅ | No | ⚪ blocked | `OPENAI_API_KEY` | — | — | P3 |
+| Library Health | UI "Coming soon" | ❌ | — | ⚪ | — | — | — | P4 |
+| Knowledge graph / custom agents / workflow marketplace | ❌ | ❌ | — | ⚪ not built | — | — | — | P4 |
+
+## 6. Finance
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Priority |
+|---|---|---|---|---|---|---|---|---|
+| Cheque printing | ✅ | ✅ | Engine | 🔴 **crashes on every cheque** (MICR "⑆" symbol) | — | BUG-002 | 1–3h | P0 (hero feature) |
+| Cheque — amount to words | — | ✅ | Engine | 🟢 "$4,820" → "Four Thousand Eight Hundred Twenty and 00/100" | — | — | — | P0 |
+| Invoice generator (USD/EUR/GBP…) | ✅ | ✅ | Engine | 🟢 professional output verified visually | — | — | — | P0 |
+| Invoice in INR (₹) | ✅ | ✅ | Engine | 🔴 crashes on "₹" | — | BUG-003 | 2–3h | P1 (India market) |
+| Saved invoices (list/edit/delete) | ✅ | ✅ | API: 401 ✅ | 🟡 logged-in flow untested | — | — | 1h test | P1 |
+
+## 7. Templates (10)
+
+Tested by rendering every template with sample values. Proposal, contract, business plan and job description handle multi-line text; the others don't.
+
+| Template | Single-line values | Multi-line text (Enter key) | Status | Priority |
+|---|---|---|---|---|
+| Invoice | 🟢 | 🟢 | 🟢 | P1 |
+| Resume (AI-assisted) | 🟢 | 🔴 crash | 🔴 BUG-004 | P1 |
+| Contract | 🟢 | 🟢 | 🟢 | P2 |
+| Proposal (AI-assisted) | 🟢 | 🟢 | 🟢 | P2 |
+| Salary slip | 🟢 | 🔴 crash | 🔴 BUG-004 | P2 |
+| Daily planner | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
+| Content calendar | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
+| Business plan (AI-assisted) | 🟢 | 🟢 | 🟢 | P2 |
+| Cheque | 🔴 crash | 🔴 crash | 🔴 BUG-002 | P1 |
+| Job description | 🟢 | 🟢 | 🟢 | P2 |
+
+AI-assist for templates was not tested (needs `OPENAI_API_KEY`). Free-tier watermark on templates (in spec) is **not implemented**.
+
+## 8. Accounts & settings
+
+| Feature | FE | BE | Tested | Result | Bugs | Priority |
+|---|---|---|---|---|---|---|
+| Signup page | ✅ | ✅ | Browser (desktop + mobile), no console errors | 🟡 page loads; account creation not tested (needs founder) | BUG-011 (Terms/Privacy links 404) | P0 |
+| Login page | ✅ | ✅ | Browser | 🟡 page loads; sign-in not tested | — | P0 |
+| Forgot / reset password | ✅ | ✅ | HTTP 200 | 🟡 email flow untested | — | P0 |
+| Protected pages redirect to login | — | ✅ | HTTP | 🟢 `/dashboard`, `/tools/*` → `/login?next=…` | — | P0 |
+| Settings (profile, email, password, delete account) | ✅ | ✅ | No | 🟡 needs login | — | P1 |
+| Google OAuth / magic link (in spec) | ❌ | ❌ | — | ⚪ not built | — | P3 |
+
+## 9. Payments & credits
+
+| Feature | FE | BE | Tested | Result | Missing config | Bugs | Priority |
+|---|---|---|---|---|---|---|---|
+| Stripe checkout / portal | ✅ | ✅ | API: 401 without login | ⚪ blocked | `STRIPE_SECRET_KEY`, `STRIPE_PRO_PRICE_ID`, `STRIPE_BUSINESS_PRICE_ID` | — | P1 |
+| Stripe webhook | — | ✅ | 18 tests with synthetic signed events (real signature verification, synthetic secret) | 🟢 logic tested: renewals, duplicates, failed payments, plan changes, cancel, error→retry. Not yet tested against Stripe test mode | `STRIPE_WEBHOOK_SECRET` | BUG-020–024 fixed in code | P1 |
+| Credit debit/refund | — | ✅ | 29 DB security tests (PGlite, Supabase-style roles) | 🟢 at DB level; holes closed by 0009 (not yet applied to live DB) | — | BUG-001/012/015 fixed in code | P0 |
+| Subscription credits (start/renewal/upgrade/downgrade/cancel) | — | ✅ | 20 DB tests | 🟢 at DB level — policy pending approval (BILLING_POLICY.md) | — | BUG-020 fixed in code | P1 |
+| Monthly credit refresh | — | ? | No | 🟡 depends on webhook | — | — | P1 |
+
+## 10. Platform
+
+| Area | Tested | Result | Notes |
+|---|---|---|---|
+| Homepage | Browser | 🟢 loads, no console errors | Mobile: no horizontal overflow measured; recheck by hand |
+| Pricing page | Browser | 🟢 desktop + mobile | Shows $19 / $49 — pricing decision pending |
+| Dashboard | — | 🟡 needs login | |
+| Mobile responsiveness | Browser (375px) | 🟡 public pages OK; app pages need login | |
+| Loading/error states | Code review | 🟡 failed tools refund credits; untested in UI | |
+| All 45 API routes reject anonymous calls | API | 🟢 401 (webhook 400) | |
+| Type-check | `tsc --noEmit` | 🟢 0 errors | |
+| Automated tests | `npm test` | 🟢 67 tests (DB security, billing, webhook) | Tool/UI e2e tests still missing |
+| Lint | `npm run lint` | 🟡 runs now; 10 pre-existing errors (BUG-026) | |
+| Production build | `npm run build` | 🟢 passes | |

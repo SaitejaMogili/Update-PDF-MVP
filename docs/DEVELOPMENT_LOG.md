@@ -1,0 +1,64 @@
+# UpdatePDF — Development Log
+
+## 2026-12-22 — Day 1: Repo cleanup + beta-readiness audit
+
+**Time:** 1 session · **Who:** Saiteja + Claude
+
+### Done
+- Found 3 copies of the project and a git repo accidentally covering the whole user folder.
+- Backed up 6 unsaved tools (add blank page, duplicate, reorder, PDF→PNG, PDF→Text, PNG→PDF); added `.gitignore` protecting secrets.
+- Created the clean repo at `C:\Users\shabb\Projects\UpdatePDF`; GitHub `main` now = latest code (`8a4b77f`).
+- Security scan: no secrets in git history; server keys never reach the browser; all 45 API routes require login.
+- Started the dev server (http://localhost:3000); homepage, pricing, login, signup, forgot-password load with no console errors.
+- Engine-tested 28 tool/template cases locally + 8 PDF.co tools on synthetic PDFs.
+
+### Results
+- 22 GREEN (engine), 9 YELLOW, 13 RED, 14 GREY — see `FEATURE_AUDIT.md`.
+- 2 critical database security holes (users could give themselves credits / Business plan).
+- Cheque printing (a hero feature) crashes on every cheque.
+- 5 PDF.co tools broken (wrong endpoints, timeout, wrong result handling).
+- Files are never deleted, despite the "deleted after 1 hour" promise.
+
+### PDF.co cost measured (2-page synthetic PDF)
+PDF→JPG 25 · PDF→PNG 25 · Protect 25 · Edit 25 · OCR 100 credits. Account balance: 10,000 credits.
+
+### Blocked on founder
+- Sign in to the app in the browser pane for logged-in testing.
+- Add OpenAI + Stripe test keys to `.env.local` yourself.
+- Pricing decision.
+
+### Next session
+Fix BUG-001/012 (database security) — smallest change, biggest risk.
+
+### Later the same day — critical security fix
+- Branch `fix/lock-credits-security`: migration `0009_lock_credits_and_plan.sql` closes BUG-001, BUG-012, BUG-015.
+- Tested on a throwaway local Postgres: 8/8 attacks blocked, 10/10 normal flows still work.
+- Found BUG-020 (renewal gives double credits) while reading the webhook.
+- Pending: apply 0009 to the live database (founder approval).
+
+### Later the same day — security review + BUG-020 billing fix (branch `fix/lock-credits-security`)
+- Reviewed 0009: found the backup trigger ran as owner (always passed) → switched to SECURITY INVOKER, added a test that proves it now blocks.
+- Rollback scripts for 0009 and 0010 (`supabase/rollbacks/`), both tested.
+- Migration history: no conflicts (no 0006 ever existed in git).
+- BUG-020 fixed plus 4 related billing bugs (no unique key on subscriptions, no idempotency, swallowed DB errors, plan from metadata).
+- New: `docs/BILLING_POLICY.md` (9 decisions for approval), `docs/DATABASE_MIGRATION_RUNBOOK.md`.
+- Tooling: ESLint config added (Next 16 dropped `next lint`), PGlite dev dependency for DB tests.
+- Results: 67/67 tests pass, `tsc` clean, production build passes, lint runs (10 pre-existing errors, none in new code).
+- Nothing applied to the live DB, nothing pushed.
+- Next: BUG-002 cheque printing.
+
+---
+
+## Template for each session
+
+```
+## YYYY-MM-DD — Day N: <one-line goal>
+**Time:** __ h
+### Objective
+### Done
+### Bugs found / fixed
+### Decisions
+### New ideas (→ parking lot, don't build yet)
+### Commit
+### Tomorrow's one task
+```

@@ -1,0 +1,69 @@
+# UpdatePDF — Public Beta Launch Checklist
+
+Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
+
+## Gate 1 — Security (must pass before ANY real user)
+- ✅ Repo has its own `.git`, matches GitHub `main` (`8a4b77f`)
+- ✅ `.env*` files ignored; real key values never appeared in git history (scanned all commits)
+- ✅ Server-only keys (service role, Stripe, OpenAI, PDF.co) never imported in browser code; modules guarded with `server-only`
+- ✅ All 45 API routes reject anonymous requests (401); Stripe webhook verifies signatures
+- ✅ Tool routes only load files where `user_id = current user`
+- ✅ Storage buckets private; upload bucket limited to PDF, 50 MB; downloads via 1-hour signed URLs
+- ✅ RLS enabled on all 22 tables
+- ✅ BUG-001 / 012 / 015 — fixed in migration 0009 and tested locally
+- 🔒 Apply migration 0009 to the live Supabase database
+- ✅ BUG-020/021/022/023/024 — billing fixed in code (0010 + webhook), 38 billing tests
+- ✅ Rollback scripts for 0009/0010 written and tested; runbook in `DATABASE_MIGRATION_RUNBOOK.md`
+- 🔒 Approve billing policy decisions (`BILLING_POLICY.md`)
+- 🔒 Back up production, then apply 0009 → 0010 following the runbook
+- ⬜ BUG-010 — scheduled deletion of expired files
+- ⬜ BUG-013 — rate limiting (per user + per IP) on tool and auth routes
+- 🔒 Disable the stray git repo at `C:\Users\shabb\.git` (rename to `.git-old`)
+- 🔒 Confirm in Supabase dashboard: email confirmation ON, leaked-password protection ON
+
+## Gate 2 — Core tools work end-to-end
+- ⬜ Fix BUG-002 cheque, BUG-005/006/007/008 PDF.co tools, BUG-003/004 fonts & templates
+- ⬜ Confirm/fix BUG-009 (text extraction)
+- 🔒 Founder runs the **manual test script** below while signed in
+- ⬜ Every launch tool passes: happy path + corrupt file + oversized file
+
+## Gate 3 — Configuration
+- 🔒 Add to `frontend/.env.local` (never paste keys in chat): `OPENAI_API_KEY`, `STRIPE_SECRET_KEY` (test mode `sk_test_…`), `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_BUSINESS_PRICE_ID`, `NEXT_PUBLIC_APP_URL`
+- ⬜ Test AI tools and record real cost per run
+- ⬜ Stripe test-mode: checkout, webhook, credits added, cancel, failed payment (logic already covered by synthetic-event tests)
+- 🔒 Subscribe the webhook to: checkout.session.completed, invoice.paid, invoice.payment_succeeded, invoice.payment_failed, customer.subscription.updated, customer.subscription.deleted
+- 🔒 Decide final pricing ($19/$49 credits vs $7.99/$14.99/$29.99)
+
+## Gate 4 — Legal, privacy, SEO
+- ⬜ `/privacy` and `/terms` pages (BUG-011) — 🔒 founder/legal review of wording
+- ⬜ Cookie/analytics consent if analytics added
+- ⬜ `sitemap.xml`, `robots.txt`, per-tool titles/descriptions, Open Graph images
+- ⬜ Decide guest access: public tool pages (needed for SEO + ads) vs login-only beta
+- ⬜ Custom 404 page
+
+## Gate 5 — Deploy (only with founder approval)
+- ⬜ Vercel preview deployment with production env vars
+- ⬜ Supabase production migrations applied and verified
+- ⬜ Error monitoring (Sentry free tier) and basic analytics
+- 🔒 Approve public launch
+
+---
+
+## Manual test script (founder, ~60–90 min)
+
+Use only synthetic documents (e.g. a 2–3 page PDF you create yourself — no real client or personal data).
+
+1. Start the app: in a terminal, `cd C:\Users\shabb\Projects\UpdatePDF\frontend` then `npm run dev`, open http://localhost:3000.
+2. **Signup:** create a test account with a test email you control. Record: confirmation email arrives? redirected to dashboard? 100 credits shown?
+3. **Logout / login / forgot password:** each works?
+4. **For each tool** (Merge, Split, Rotate, Delete, Extract, Reorder, Duplicate, Blank page, Page numbers, Watermark, JPG→PDF, PNG→PDF, Protect, OCR, Compress, PDF→Word, PDF→JPG, PDF→PNG, PDF→Text, Edit, Fill form):
+   - upload → run → download → **open the downloaded file**
+   - credits went down by the right amount?
+   - try a non-PDF file renamed to `.pdf` → clear error + credits refunded?
+5. **Cheque** and **Invoice** (try USD and INR) → open PDFs.
+6. **Templates:** each of the 10, type text with line breaks in big text boxes.
+7. **Settings:** change name, password.
+8. **Mobile:** repeat 2 tools on your phone (same Wi-Fi: `http://10.2.0.2:3000`) or in the browser's mobile view.
+9. Record each result as ✅ / ❌ + a one-line note in `DEVELOPMENT_LOG.md`.
+
+Claude can run steps 4–8 itself in the browser pane once you have signed in there.
