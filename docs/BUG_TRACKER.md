@@ -8,13 +8,13 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 |---|---|---|---|---|---|
 | BUG-001 | S1 | Database security | Users can set their own credit balance and plan | Fixed in code (0009/0010) — tested, not applied to live DB | 1–2h |
 | BUG-012 | S1 | Database security | `refund_credits` / `debit_credits` callable from any browser for any user | Fixed in code (0009/0010) — tested, not applied to live DB | (with 001) |
-| BUG-002 | S1 | Cheque | Cheque PDF crashes on every cheque | Open | 1–3h |
+| BUG-002 | S1 | Cheque | Cheque PDF crashes on every cheque | **Fixed in code** (Unicode font + vector MICR symbols) — 34 tests, samples in `docs/samples/cheque/`; not yet tested signed-in | done |
 | BUG-005 | S2 | PDF.co | PDF→Word and Fill Form call endpoints that don't exist (404) | Open | 1–2h |
 | BUG-006 | S2 | PDF.co | Compress times out (60s) even on a 2-page file | Open | 1–2h |
 | BUG-007 | S2 | PDF.co | PDF→JPG / PDF→PNG save a JSON list of links as a ".zip" | Open | 1–2h |
 | BUG-008 | S2 | PDF.co | Edit PDF saves PDF.co's JSON link file instead of the PDF | Open | 1h |
 | BUG-010 | S2 | Privacy | Uploaded/output files are never deleted (no cleanup job) | Open | 2–3h |
-| BUG-003 | S2 | Fonts | "₹" and other non-Latin characters crash PDF generation | Open | 2–3h |
+| BUG-003 | S2 | Fonts | "₹" and other non-Latin characters crash PDF generation | **Partly fixed:** cheque uses the new font helper (`lib/pdf/fonts.ts`); invoice + other templates still use Helvetica. ₹/Indic need a Noto font (not bundled) | 2–3h |
 | BUG-004 | S2 | Templates | Multi-line text crashes Resume, Salary slip, Daily planner, Content calendar | Open | 1h |
 | BUG-009 | S2 (likely) | Text extraction | pdf.js `workerSrc = ""` fails in Node — may break PDF→Text, Chat, Summarize, Translate, Health Score, Brain | Confirm in app | 1–2h |
 | BUG-011 | S2 | Legal | Signup links to /terms and /privacy, both 404 | Open | 2h (+ legal review) |
@@ -31,8 +31,12 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-024 | S3 | Billing | Plan read from subscription metadata, so portal upgrades/downgrades never changed the plan | Fixed (plan from price id) | done |
 | BUG-025 | S3 | Tooling | No ESLint config; `next lint` removed in Next.js 16, so linting never ran | Fixed (eslint.config.mjs) | done |
 | BUG-026 | S4 | Code quality | 10 pre-existing lint errors (unescaped quotes in chat/cheque pages, `any` in pdf-text, prefer-const in renderer) + 6 warnings | Open | 0.5h |
+| BILL-01…07 | — | Billing | Gaps between founder billing direction and code (wallet, prorated upgrades, next-cycle downgrades, grace period, refunds, free refresh, final pricing) — see BILLING_POLICY.md | Not started | — |
+| BUG-028 | S3 | Cheque | Two different `amountToWords` copies; server copy printed "One Million  Thousand Five" for 1,000,005 | Fixed (one shared copy) | done |
+| BUG-029 | S3 | Cheque | Long payee/memo/bank text overflowed into other fields; amount in words was silently truncated | Fixed (shrink-to-fit, 2-line wrap, clear error) | done |
+| BUG-030 | S4 | Cheque | Corrupt signature image silently skipped (cheque printed unsigned with no warning) | Fixed (clear 400 error) | done |
 | BUG-027 | S3 | Billing | Refunds/chargebacks don't claw back credits; free plan has no monthly refresh despite pricing copy — see BILLING_POLICY.md | Needs decision | — |
-| BUG-019 | S4 | Cheque | MICR line uses Helvetica, not the E-13B bank font — printed cheques won't be machine-readable | Open | 2h |
+| BUG-019 | S4 | Cheque | MICR line is not E-13B and not magnetic ink — printed cheques are not machine-readable by banks | Open — needs a licensed E-13B font + MICR toner + bank validation; do not advertise MICR | 2h + physical test |
 
 ---
 
@@ -73,7 +77,17 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 - **Impact:** anyone with the public anon key could call `rpc('refund_credits', { p_user_id: <any>, p_amount: 1000000 })`.
 - **Fix:** `revoke execute on function … from public, anon, authenticated;` (server code uses the service role, so it keeps working). Also reject `p_amount <= 0`.
 
-### BUG-002 — Cheque printing always crashes (S1)
+### Fix for BUG-002 / 028 / 029 / 030 (2026-12-22, branch `fix/lock-credits-security`)
+- **Root cause:** pdf-lib's built-in Helvetica only encodes WinAnsi; the MICR line always contained "⑆" (U+2446), so every cheque crashed.
+- **Font:** Liberation Sans Regular/Bold (SIL OFL 1.1 — commercial embedding allowed), copied from the already-installed `pdfjs-dist` package into `frontend/src/assets/fonts/` with its license. Embedded via `@pdf-lib/fontkit` (MIT), subset to used glyphs (~23 KB PDFs). Helper: `frontend/src/lib/pdf/fonts.ts`.
+- **MICR line:** transit/on-us symbols drawn as vector shapes, digits in Courier. **Layout only — not E-13B, not magnetic ink, not validated by any bank.**
+- **Unchanged:** page size 612×264 pt (8.5"×3.667"), every field position, print at 100% scale.
+- **New:** optional `currency` (USD default, CAD, AUD, EUR, GBP, INR). Date order per currency (MM/DD/YYYY for USD/CAD, DD/MM/YYYY otherwise). INR uses Indian grouping (12,34,567.00) and "RUPEES ONLY". ₹ prints as "INR" because the bundled font has no ₹ glyph.
+- **Errors:** unsupported characters (e.g. Telugu/Devanagari), multi-line text, impossible dates, letters in bank numbers, text too long, corrupt signature → `ChequeInputError` → HTTP 400 with a clear message + credit refund.
+- **Not done:** India layout (CTS-2010 format, IFSC, "Bearer", A/C payee lines) — no Indian layout existed before, so none was added. The UI still has no currency picker (API only).
+- **Tests:** `frontend/tests/cheque/cheque.test.ts` (34). Each PDF re-opened with pdf-lib and pdf.js (text extracted). `CHEQUE_SAMPLES_DIR=… npx vitest run tests/cheque` regenerates the samples.
+
+### BUG-002 — Cheque printing always crashes (S1) — original report
 - **Where:** `frontend/src/lib/tools/cheque.ts:176-177`.
 - **Error:** `WinAnsi cannot encode "⑆" (0x2446)`. The MICR line always contains "⑆", even when no bank numbers are entered, and the built-in Helvetica font can't draw it.
 - **Impact:** Cheque tool **and** cheque template fail 100% of the time (credits are refunded).

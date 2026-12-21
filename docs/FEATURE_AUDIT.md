@@ -102,7 +102,7 @@ Note: the AI tools use **OpenAI** (not Anthropic, despite `ANTHROPIC_API_KEY` be
 
 | Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Priority |
 |---|---|---|---|---|---|---|---|---|
-| Cheque printing | ✅ | ✅ | Engine | 🔴 **crashes on every cheque** (MICR "⑆" symbol) | — | BUG-002 | 1–3h | P0 (hero feature) |
+| Cheque printing | ✅ | ✅ | Engine + 34 tests | 🟡 **fixed in code 2026-12-22** — renders, samples verified visually; signed-in flow + physical print not yet tested. MICR line is layout only (not E-13B) | — | BUG-002 ✅ | 0.5h test | P0 (hero feature) |
 | Cheque — amount to words | — | ✅ | Engine | 🟢 "$4,820" → "Four Thousand Eight Hundred Twenty and 00/100" | — | — | — | P0 |
 | Invoice generator (USD/EUR/GBP…) | ✅ | ✅ | Engine | 🟢 professional output verified visually | — | — | — | P0 |
 | Invoice in INR (₹) | ✅ | ✅ | Engine | 🔴 crashes on "₹" | — | BUG-003 | 2–3h | P1 (India market) |
@@ -122,7 +122,7 @@ Tested by rendering every template with sample values. Proposal, contract, busin
 | Daily planner | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
 | Content calendar | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
 | Business plan (AI-assisted) | 🟢 | 🟢 | 🟢 | P2 |
-| Cheque | 🔴 crash | 🔴 crash | 🔴 BUG-002 | P1 |
+| Cheque | 🟢 (fixed 2026-12-22) | n/a (single-line fields; newlines rejected with a message) | 🟡 needs signed-in test | P1 |
 | Job description | 🟢 | 🟢 | 🟢 | P2 |
 
 AI-assist for templates was not tested (needs `OPENAI_API_KEY`). Free-tier watermark on templates (in spec) is **not implemented**.

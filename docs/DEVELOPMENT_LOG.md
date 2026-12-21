@@ -46,6 +46,15 @@ Fix BUG-001/012 (database security) — smallest change, biggest risk.
 - Results: 67/67 tests pass, `tsc` clean, production build passes, lint runs (10 pre-existing errors, none in new code).
 - Nothing applied to the live DB, nothing pushed.
 - Next: BUG-002 cheque printing.
+- **Commit:** `853f8a7` "Lock credits/plan and make Stripe billing idempotent" on `fix/lock-credits-security` (22 files; not pushed; `main` untouched at `8a4b77f`).
+
+### Later the same day — billing direction + BUG-002 cheque fix
+- `BILLING_POLICY.md`: founder billing direction (10 points) + gap analysis vs code → tasks BILL-01…07. No code or pricing changed.
+- BUG-002 fixed: Liberation Sans (OFL) embedded with fontkit; MICR symbols drawn as shapes; layout unchanged. Also fixed BUG-028 (amount-in-words bug for millions), BUG-029 (text overflow / truncated words), BUG-030 (bad signature silently dropped).
+- Added optional currency (USD/CAD/AUD/EUR/GBP/INR) to the cheque API; INR prints "INR" (no ₹ glyph in bundled font).
+- 15 synthetic sample PDFs in `docs/samples/cheque/` (opened with pdf-lib, pdf.js and visually inspected).
+- Results: 101/101 tests (67 old + 34 cheque), `tsc` clean, production build passes and traces the fonts, lint unchanged (10 errors / 6 warnings, all pre-existing, none in changed files).
+- Not done: signed-in browser test, physical print test, ₹ glyph, Indian CTS layout.
 
 ---
 

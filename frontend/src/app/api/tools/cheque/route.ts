@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { debitCredits, refundCredits } from "@/lib/credits";
-import { generateChequePdf } from "@/lib/tools/cheque";
+import { generateChequePdf, ChequeInputError, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque";
 
 const CREDIT_COST = 1;
 
@@ -19,6 +19,7 @@ const bodySchema = z.object({
   accountNumber: z.string().max(20).optional(),
   signatureBase64: z.string().max(500_000).optional(), // ~375KB decoded
   signatureMimeType: z.enum(["image/png", "image/jpeg"]).optional(),
+  currency: z.enum(Object.keys(CHEQUE_CURRENCIES) as [ChequeCurrency, ...ChequeCurrency[]]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
       cheque_number: params.chequeNumber ?? null,
       payee: params.payee,
       amount_cents: params.amountCents,
-      currency: "USD",
+      currency: params.currency ?? "USD",
       memo: params.memo ?? null,
       bank_template: params.bankName ?? null,
       output_file_id: outputFile?.id ?? null,
@@ -92,7 +93,11 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     await refundCredits(user.id, CREDIT_COST, "cheque_failed");
-    console.error("[cheque]", err);
+    if (err instanceof ChequeInputError) {
+      // User-fixable problem (unsupported characters, text too long, bad date…)
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    console.error("[cheque]", err instanceof Error ? err.message : err);
     return NextResponse.json({ error: "Cheque generation failed" }, { status: 500 });
   }
 }

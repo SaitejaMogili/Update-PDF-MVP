@@ -22,7 +22,9 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - 🔒 Confirm in Supabase dashboard: email confirmation ON, leaked-password protection ON
 
 ## Gate 2 — Core tools work end-to-end
-- ⬜ Fix BUG-002 cheque, BUG-005/006/007/008 PDF.co tools, BUG-003/004 fonts & templates
+- ✅ BUG-002 cheque fixed in code (2026-12-22) — founder to print one sample at 100% scale on plain paper and check alignment
+- ⬜ Fix BUG-005/006/007/008 PDF.co tools, BUG-003 (invoice ₹ — needs Noto font) / BUG-004 templates
+- 🔒 Cheque marketing copy: do **not** claim bank compatibility or MICR compliance (MICR line is layout only, no magnetic ink)
 - ⬜ Confirm/fix BUG-009 (text extraction)
 - 🔒 Founder runs the **manual test script** below while signed in
 - ⬜ Every launch tool passes: happy path + corrupt file + oversized file
