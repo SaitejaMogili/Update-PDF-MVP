@@ -88,6 +88,8 @@ export default async function DashboardPage() {
       .from("tool_jobs")
       .select("id, tool_slug, status, created_at, output_file_id")
       .eq("user_id", user.id)
+      // Chat answers are jobs too (BUG-041) — keep them out of "recent jobs".
+      .not("tool_slug", "in", "(chat,brain-chat)")
       .order("created_at", { ascending: false })
       .limit(8),
   ]);

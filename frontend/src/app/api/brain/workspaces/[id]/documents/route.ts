@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { brainFileExpiresAt } from "@/lib/config/retention";
 import { ingestPdf } from "@/lib/tools/chat";
 
 export const dynamic = "force-dynamic";
@@ -83,8 +84,8 @@ export async function POST(
 
     if (storageError) throw new Error(`Storage upload failed: ${storageError.message}`);
 
-    // Insert into files table (30-day TTL for brain files)
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    // Raw PDF kept BRAIN_FILE_RETENTION_DAYS (default 30); the search index stays while the document is in the workspace.
+    const expiresAt = brainFileExpiresAt();
     const { data: fileRow, error: fileInsertError } = await service
       .from("files")
       .insert({

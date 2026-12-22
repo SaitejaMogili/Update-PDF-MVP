@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLANS } from "@/lib/config/pricing";
+import { PRICING_NOTICE } from "@/lib/config/retention-copy";
 
 export default function PricingPage() {
   const [loading, setLoading] = useState<string | null>(null);
+  const router = useRouter();
 
   const handleUpgrade = async (plan: "pro" | "business") => {
     setLoading(plan);
@@ -18,7 +21,7 @@ export default function PricingPage() {
         body: JSON.stringify({ plan }),
       });
       if (res.status === 401) {
-        window.location.href = `/login?next=/pricing`;
+        router.push("/login?next=/pricing");
         return;
       }
       const { url, error } = await res.json();
@@ -145,7 +148,11 @@ export default function PricingPage() {
           </div>
           <div>
             <p className="font-semibold text-slate-900">Are my files safe?</p>
-            <p className="mt-1 text-slate-500">All files are encrypted in transit and automatically deleted after 1 hour. We never read your documents.</p>
+            <p className="mt-1 text-slate-500">{PRICING_NOTICE}</p>
+            <p className="mt-1 text-slate-500">
+              Full details are in our <Link href="/privacy" className="underline">Privacy Policy</Link> and{" "}
+              <Link href="/terms" className="underline">Terms of Service</Link>.
+            </p>
           </div>
         </div>
       </div>

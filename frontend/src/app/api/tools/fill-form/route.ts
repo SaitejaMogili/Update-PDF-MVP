@@ -2,79 +2,53 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
-import { fillPdfForm } from "@/lib/tools/fill-form";
+import { loadUserPdf, parseJsonBody, runFileTool, signUpload } from "@/lib/jobs/run-file-tool";
+import { PDFCO_MAX_INPUT_BYTES } from "@/lib/pdf-co";
+import { downloadUpload, publicError } from "@/lib/jobs/run-file-tool";
+import { checkFieldNames, fillPdfForm, listFormFields } from "@/lib/tools/fill-form";
 
+// PDF.co jobs can take up to ~3 minutes; the client gives up after 240 s.
+export const maxDuration = 300;
+export const runtime = "nodejs";
+
+const TOOL = "fill-form";
 const CREDIT_COST = 1;
+/** The PDF is also read on our server to check field names, so keep to the upload limit. */
+const MAX_BYTES = 50 * 1024 * 1024;
+
 const bodySchema = z.object({
   fileId: z.string().uuid(),
-  fields: z.record(z.string(), z.string()).refine(
-    (r) => Object.keys(r).length > 0,
-    "At least one field is required"
-  ),
-});
+  fields: z.record(z.string().min(1).max(200), z.string().max(5000))
+    .refine((r) => Object.keys(r).length > 0, "At least one field is required")
+    .refine((r) => Object.keys(r).length <= 500, "At most 500 fields"),
+}).strict();
 
 export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await request.json().catch(() => null);
-  const parsed = bodySchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  const body = await parseJsonBody(request, bodySchema);
+  if (body instanceof NextResponse) return body;
 
-  const { fileId, fields } = parsed.data;
   const service = createServiceClient();
+  const file = await loadUserPdf(service, user.id, body.fileId, Math.min(MAX_BYTES, PDFCO_MAX_INPUT_BYTES));
+  if (file instanceof NextResponse) return file;
 
-  const { data: file, error: fileError } = await service
-    .from("files").select("id, storage_path, filename")
-    .eq("id", fileId).eq("user_id", user.id).single();
-  if (fileError || !file) return NextResponse.json({ error: "File not found" }, { status: 404 });
-
-  const debit = await debitCredits(user.id, CREDIT_COST, "fill-form", undefined);
-  if (!debit.ok) return NextResponse.json({ error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" }, { status: 402 });
-
-  const { data: job, error: jobError } = await service.from("tool_jobs").insert({
-    user_id: user.id, tool_slug: "fill-form", input_file_ids: [fileId],
-    status: "processing", credits_charged: CREDIT_COST, started_at: new Date().toISOString(),
-  }).select("id").single();
-
-  if (jobError || !job) {
-    await refundCredits(user.id, CREDIT_COST, "fill-form_job_create_failed");
-    return NextResponse.json({ error: "Failed to create job" }, { status: 500 });
-  }
-
+  // Free local check before charging: is it a readable, unlocked PDF with these field names?
+  let available;
   try {
-    const { data: signed, error: signError } = await service.storage
-      .from("uploads").createSignedUrl(file.storage_path, 300);
-    if (signError || !signed?.signedUrl) throw new Error("Failed to generate signed URL");
-
-    const resultUrl = await fillPdfForm(signed.signedUrl, fields);
-    const resultRes = await fetch(resultUrl);
-    if (!resultRes.ok) throw new Error("Failed to download result from PDF.co");
-    const outputBytes = new Uint8Array(await resultRes.arrayBuffer());
-
-    const outputPath = `${user.id}/${job.id}.pdf`;
-    const { error: uploadError } = await service.storage.from("outputs")
-      .upload(outputPath, outputBytes, { contentType: "application/pdf", upsert: false });
-    if (uploadError) throw new Error("Failed to upload output");
-
-    const baseName = file.filename.replace(/\.pdf$/i, "");
-    const { data: outputFile } = await service.from("files").insert({
-      user_id: user.id, filename: `${baseName}-filled.pdf`, size_bytes: outputBytes.byteLength,
-      mime_type: "application/pdf", storage_path: outputPath,
-      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    }).select("id").single();
-
-    await service.from("tool_jobs").update({
-      status: "done", output_file_id: outputFile?.id ?? null, completed_at: new Date().toISOString(),
-    }).eq("id", job.id);
-
-    return NextResponse.json({ jobId: job.id, status: "done" }, { status: 202 });
+    available = await listFormFields(await downloadUpload(service, file.storage_path));
+    checkFieldNames(available, body.fields);
   } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "fill-form_failed", job.id);
-    await service.from("tool_jobs").update({ status: "failed", error_message: String(err), completed_at: new Date().toISOString() }).eq("id", job.id);
-    console.error("[fill-form]", err);
-    return NextResponse.json({ error: "Form fill failed" }, { status: 500 });
+    const pub = publicError(err, "We couldn't read this PDF's form fields.");
+    return NextResponse.json({ error: pub.message }, { status: pub.status });
   }
+
+  return runFileTool({
+    maxDurationSeconds: maxDuration,
+    service, userId: user.id, tool: TOOL, cost: CREDIT_COST, inputFileIds: [file.id],
+    failureMessage: "Filling the form failed. You have not been charged.",
+    process: async () => fillPdfForm(await signUpload(service, file.storage_path), file.filename, body.fields, available),
+  });
 }

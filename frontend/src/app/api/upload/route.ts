@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { fileExpiresAt } from "@/lib/config/retention";
 
 const bodySchema = z.object({
   filename: z.string().min(1).max(255),
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
       size_bytes: sizeBytes,
       mime_type: "application/pdf",
       storage_path: "", // filled below
+      expires_at: fileExpiresAt(),
     })
     .select("id")
     .single();

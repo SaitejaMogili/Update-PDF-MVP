@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { runJob, signOutput, storeOutput, invalidMessage } from "@/lib/jobs/run-file-tool";
 import { generateInvoicePdf } from "@/lib/tools/invoice";
+
+export const runtime = "nodejs";
+// Local PDF rendering (seconds). Sets the job expiry (maxDuration + grace).
+export const maxDuration = 60;
 
 const CREDIT_COST = 1;
 
@@ -42,7 +46,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: invalidMessage(parsed.error) }, { status: 400 });
   }
 
   const params = parsed.data;
@@ -54,92 +58,56 @@ export async function POST(request: Request) {
   const taxCents = Math.round(subtotalCents * params.taxRateBps / 10_000);
   const totalCents = subtotalCents + taxCents;
 
-  const debit = await debitCredits(user.id, CREDIT_COST, "invoice");
-  if (!debit.ok) {
-    return NextResponse.json(
-      { error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" },
-      { status: 402 }
-    );
-  }
+  const filename = `invoice-${params.invoiceNumber}-${params.invoiceDate}.pdf`;
 
-  try {
-    const pdfBuffer = await generateInvoicePdf(params);
-
-    const outputPath = `${user.id}/invoice-${Date.now()}.pdf`;
-    const { error: uploadErr } = await service.storage
-      .from("outputs")
-      .upload(outputPath, pdfBuffer, { contentType: "application/pdf", upsert: false });
-    if (uploadErr) throw new Error("Failed to upload invoice");
-
-    const filename = `invoice-${params.invoiceNumber}-${params.invoiceDate}.pdf`;
-
-    const { data: outputFile } = await service
-      .from("files")
-      .insert({
-        user_id: user.id,
-        filename,
-        size_bytes: pdfBuffer.byteLength,
-        mime_type: "application/pdf",
-        storage_path: outputPath,
-        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      })
-      .select("id")
-      .single();
-
-    // Record in tool_jobs for audit
-    await service.from("tool_jobs").insert({
-      user_id: user.id,
-      tool_slug: "invoice",
-      output_file_id: outputFile?.id ?? null,
-      status: "done",
-      credits_charged: CREDIT_COST,
-      started_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(),
-    });
-
-    // Upsert into invoices table for history tracking
-    const invoiceRow = {
-      user_id: user.id,
-      status: "generated",
-      invoice_number: params.invoiceNumber,
-      invoice_date: params.invoiceDate,
-      due_date: params.dueDate ?? null,
-      from_name: params.fromName,
-      from_address: params.fromAddress ?? null,
-      from_email: params.fromEmail ?? null,
-      from_phone: params.fromPhone ?? null,
-      to_name: params.toName,
-      to_address: params.toAddress ?? null,
-      to_email: params.toEmail ?? null,
-      line_items: params.lineItems,
-      tax_rate_bps: params.taxRateBps,
-      notes: params.notes ?? null,
-      currency: params.currency,
-      logo_base64: params.logoBase64 ?? null,
-      logo_mime_type: params.logoMimeType ?? null,
-      subtotal_cents: subtotalCents,
-      tax_cents: taxCents,
-      total_cents: totalCents,
-      output_file_id: outputFile?.id ?? null,
-      updated_at: new Date().toISOString(),
-    };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const invoicesTable = service.from("invoices" as never) as any;
-    if (params.invoiceId) {
-      await invoicesTable.update(invoiceRow).eq("id", params.invoiceId).eq("user_id", user.id);
-    } else {
-      await invoicesTable.insert(invoiceRow);
-    }
-
-    const { data: signed } = await service.storage
-      .from("outputs")
-      .createSignedUrl(outputPath, 3600);
-
-    return NextResponse.json({ status: "done", downloadUrl: signed?.signedUrl ?? null, filename });
-  } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "invoice_failed");
-    console.error("[invoice]", err);
-    return NextResponse.json({ error: "Invoice generation failed" }, { status: 500 });
-  }
+  return runJob({
+    service, userId: user.id, tool: "invoice", cost: CREDIT_COST, inputFileIds: [],
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Invoice generation failed",
+    work: async (jobId) => {
+      const pdfBuffer = await generateInvoicePdf(params);
+      const stored = await storeOutput(service, user.id, jobId,
+        { bytes: new Uint8Array(pdfBuffer), filename, mimeType: "application/pdf", extension: "pdf" }, "Invoice generation failed");
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: async () => {
+          // Upsert into invoices table for history tracking (only once the charge is final)
+          const invoiceRow = {
+            user_id: user.id,
+            status: "generated",
+            invoice_number: params.invoiceNumber,
+            invoice_date: params.invoiceDate,
+            due_date: params.dueDate ?? null,
+            from_name: params.fromName,
+            from_address: params.fromAddress ?? null,
+            from_email: params.fromEmail ?? null,
+            from_phone: params.fromPhone ?? null,
+            to_name: params.toName,
+            to_address: params.toAddress ?? null,
+            to_email: params.toEmail ?? null,
+            line_items: params.lineItems,
+            tax_rate_bps: params.taxRateBps,
+            notes: params.notes ?? null,
+            currency: params.currency,
+            logo_base64: params.logoBase64 ?? null,
+            logo_mime_type: params.logoMimeType ?? null,
+            subtotal_cents: subtotalCents,
+            tax_cents: taxCents,
+            total_cents: totalCents,
+            output_file_id: stored.fileId,
+            updated_at: new Date().toISOString(),
+          };
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const invoicesTable = service.from("invoices" as never) as any;
+          if (params.invoiceId) {
+            await invoicesTable.update(invoiceRow).eq("id", params.invoiceId).eq("user_id", user.id);
+          } else {
+            await invoicesTable.insert(invoiceRow);
+          }
+          return NextResponse.json({ status: "done", downloadUrl: await signOutput(service, stored.path), filename });
+        },
+      };
+    },
+  });
 }

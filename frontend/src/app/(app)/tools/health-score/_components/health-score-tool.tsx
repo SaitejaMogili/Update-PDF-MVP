@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { HealthScoreResult, CategoryScore } from "@/lib/tools/health-score";
+import { AI_FILE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "idle" | "uploading" | "analyzing" | "done" | "error";
 
@@ -409,7 +410,7 @@ export function HealthScoreTool() {
       />
 
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {AI_FILE_NOTICE}
       </p>
     </div>
   );

@@ -129,6 +129,20 @@ export async function DELETE(
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
+  // Delete the workspace's documents' files too (their search index cascades with
+  // them), instead of leaving the extracted text until the files expire (BUG-047).
+  // Storage objects without a row are removed by the cleanup job's orphan sweep.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: docs } = await (service.from("brain_documents" as never) as any)
+    .select("file_id")
+    .eq("workspace_id", id)
+    .eq("user_id", user.id);
+  const fileIds = ((docs ?? []) as { file_id: string | null }[]).map((d) => d.file_id).filter((f): f is string => !!f);
+  if (fileIds.length > 0) {
+    const { error: filesErr } = await service.from("files").delete().in("id", fileIds).eq("user_id", user.id);
+    if (filesErr) return NextResponse.json({ error: "Failed to delete workspace" }, { status: 500 });
+  }
+
   // Cascade will handle brain_documents, brain_sessions, brain_messages
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (service.from("brain_workspaces" as never) as any)

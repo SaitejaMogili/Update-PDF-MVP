@@ -27,3 +27,20 @@ export function amountToWords(cents: number): string {
   const centsRemainder = cents % 100;
   return toWords(dollars) + ` and ${String(centsRemainder).padStart(2, "0")}/100`;
 }
+
+/** Currencies the cheque generator supports (shared by the form, preview and PDF). */
+export const CHEQUE_CURRENCIES = {
+  USD: { symbol: "$", unit: "Dollars", dateOrder: "MDY", label: "US Dollar" },
+  CAD: { symbol: "$", unit: "Dollars", dateOrder: "MDY", label: "Canadian Dollar" },
+  AUD: { symbol: "$", unit: "Dollars", dateOrder: "DMY", label: "Australian Dollar" },
+  EUR: { symbol: "€", unit: "Euros", dateOrder: "DMY", label: "Euro" },
+  GBP: { symbol: "£", unit: "Pounds", dateOrder: "DMY", label: "British Pound" },
+  INR: { symbol: "₹", unit: "Rupees", dateOrder: "DMY", label: "Indian Rupee" },
+} as const;
+export type ChequeCurrency = keyof typeof CHEQUE_CURRENCIES;
+
+/** "FOUR THOUSAND … AND 50/100 DOLLARS" — "… RUPEES ONLY" for INR (Indian convention). */
+export function chequeAmountWords(cents: number, currency: ChequeCurrency): string {
+  const cur = CHEQUE_CURRENCIES[currency];
+  return `${amountToWords(cents)} ${cur.unit}${currency === "INR" ? " only" : ""}`.toUpperCase();
+}

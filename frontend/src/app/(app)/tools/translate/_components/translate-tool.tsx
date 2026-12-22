@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Languages, Upload, FileText, Loader2, Download, CheckCircle, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LANGUAGES, needsFontWarning, type LanguageCode } from "@/lib/tools/translate-shared";
+import { AI_FILE_NOTICE } from "@/lib/config/retention-copy";
 
 const AI_GRADIENT = "linear-gradient(135deg, #7C3AED 0%, #A78BFA 100%)";
 
@@ -241,7 +242,7 @@ export function TranslateTool() {
         onChange={(e) => { const f = e.target.files?.[0]; if (f) setFile(f); }}
       />
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {AI_FILE_NOTICE}
       </p>
     </div>
   );

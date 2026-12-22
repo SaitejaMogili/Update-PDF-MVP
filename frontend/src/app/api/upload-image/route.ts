@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { fileExpiresAt } from "@/lib/config/retention";
 
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
 
   const { data: file, error: dbError } = await service
     .from("files")
-    .insert({ user_id: user.id, filename, size_bytes: sizeBytes, mime_type: contentType, storage_path: "" })
+    .insert({ user_id: user.id, filename, size_bytes: sizeBytes, mime_type: contentType, storage_path: "", expires_at: fileExpiresAt() })
     .select("id")
     .single();
 

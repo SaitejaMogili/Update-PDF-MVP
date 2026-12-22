@@ -28,18 +28,20 @@ export async function debitCredits(
   return result;
 }
 
+/** Returns false if the refund could not be recorded (callers should log it for follow-up). */
 export async function refundCredits(
   userId: string,
   amount: number,
   reason: string,
   referenceId?: string
-): Promise<void> {
+): Promise<boolean> {
   const supabase = createServiceClient();
 
-  await supabase.rpc("refund_credits", {
+  const { error } = await supabase.rpc("refund_credits", {
     p_user_id: userId,
     p_amount: amount,
     p_reason: reason,
     p_reference_id: referenceId,
   });
+  return !error;
 }

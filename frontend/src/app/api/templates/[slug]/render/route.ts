@@ -2,9 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { runJob, signOutput, storeOutput, invalidMessage } from "@/lib/jobs/run-file-tool";
 import { getTemplate } from "@/lib/templates/registry";
 import { renderTemplate } from "@/lib/templates/renderer";
+
+export const runtime = "nodejs";
+// Local PDF rendering (seconds). Sets the job expiry (maxDuration + grace).
+export const maxDuration = 60;
 
 const bodySchema = z.object({
   values: z.record(z.string(), z.unknown()),
@@ -34,7 +38,7 @@ export async function POST(
   const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: invalidMessage(parsed.error) }, { status: 400 });
   }
 
   const { values } = parsed.data;
@@ -59,77 +63,23 @@ export async function POST(
     );
   }
 
-  // 5. Debit credits
-  const debit = await debitCredits(
-    user.id,
-    template.credits,
-    `template-${slug}`
-  );
-  if (!debit.ok) {
-    return NextResponse.json(
-      {
-        error:
-          debit.error === "insufficient_credits"
-            ? "Insufficient credits"
-            : "Credit error",
-      },
-      { status: 402 }
-    );
-  }
-
+  // 5. Charge (job + credits, atomic) → render → store
   const service = createServiceClient();
+  const filename = `${template.name.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}.pdf`;
 
-  try {
-    // 6. Render PDF
-    const pdfBuffer = await renderTemplate(template, values);
-
-    // 7. Upload to outputs bucket
-    const outputPath = `${user.id}/template-${slug}-${Date.now()}.pdf`;
-    const { error: uploadErr } = await service.storage
-      .from("outputs")
-      .upload(outputPath, pdfBuffer, {
-        contentType: "application/pdf",
-        upsert: false,
-      });
-    if (uploadErr) throw new Error(`Upload failed: ${uploadErr.message}`);
-
-    const filename = `${template.name.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}.pdf`;
-
-    // 8. Insert into files table (expires in 1 hour)
-    await service.from("files").insert({
-      user_id: user.id,
-      filename,
-      size_bytes: pdfBuffer.byteLength,
-      mime_type: "application/pdf",
-      storage_path: outputPath,
-      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    });
-
-    // 9. Insert tool_job record
-    await service.from("tool_jobs").insert({
-      user_id: user.id,
-      tool_slug: `template-${slug}`,
-      status: "done",
-      credits_charged: template.credits,
-      started_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(),
-    });
-
-    // 10. Create signed URL
-    const { data: signed } = await service.storage
-      .from("outputs")
-      .createSignedUrl(outputPath, 3600);
-
-    return NextResponse.json({
-      downloadUrl: signed?.signedUrl ?? null,
-      filename,
-    });
-  } catch (err) {
-    await refundCredits(user.id, template.credits, `template-${slug}-failed`);
-    console.error(`[template-${slug}]`, err);
-    return NextResponse.json(
-      { error: "Template generation failed" },
-      { status: 500 }
-    );
-  }
+  return runJob({
+    service, userId: user.id, tool: `template-${slug}`, cost: template.credits, inputFileIds: [],
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Template generation failed",
+    work: async (jobId) => {
+      const pdfBuffer = await renderTemplate(template, values);
+      const stored = await storeOutput(service, user.id, jobId,
+        { bytes: new Uint8Array(pdfBuffer), filename, mimeType: "application/pdf", extension: "pdf" }, "Template generation failed");
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: async () => NextResponse.json({ downloadUrl: await signOutput(service, stored.path), filename }),
+      };
+    },
+  });
 }

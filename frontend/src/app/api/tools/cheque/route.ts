@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
-import { generateChequePdf } from "@/lib/tools/cheque";
+import { runJob, signOutput, storeOutput, invalidMessage } from "@/lib/jobs/run-file-tool";
+import { generateChequePdf, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque";
+
+export const runtime = "nodejs";
+// Local PDF rendering (seconds). Sets the job expiry (maxDuration + grace).
+export const maxDuration = 60;
 
 const CREDIT_COST = 1;
 
@@ -19,6 +23,7 @@ const bodySchema = z.object({
   accountNumber: z.string().max(20).optional(),
   signatureBase64: z.string().max(500_000).optional(), // ~375KB decoded
   signatureMimeType: z.enum(["image/png", "image/jpeg"]).optional(),
+  currency: z.enum(Object.keys(CHEQUE_CURRENCIES) as [ChequeCurrency, ...ChequeCurrency[]]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -29,70 +34,42 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json({ error: invalidMessage(parsed.error) }, { status: 400 });
   }
 
   const params = parsed.data;
   const service = createServiceClient();
 
-  const debit = await debitCredits(user.id, CREDIT_COST, "cheque");
-  if (!debit.ok) {
-    return NextResponse.json(
-      { error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" },
-      { status: 402 }
-    );
-  }
+  const payeeSlug = params.payee.toLowerCase().replace(/\s+/g, "-").slice(0, 30);
+  const filename = `cheque-${payeeSlug}-${params.date}.pdf`;
 
-  try {
-    const pdfBuffer = await generateChequePdf(params);
-
-    // Upload to outputs bucket
-    const outputPath = `${user.id}/cheque-${Date.now()}.pdf`;
-    const { error: uploadErr } = await service.storage
-      .from("outputs")
-      .upload(outputPath, pdfBuffer, { contentType: "application/pdf", upsert: false });
-    if (uploadErr) throw new Error("Failed to upload cheque");
-
-    const payeeSlug = params.payee.toLowerCase().replace(/\s+/g, "-").slice(0, 30);
-    const filename = `cheque-${payeeSlug}-${params.date}.pdf`;
-
-    const { data: outputFile } = await service
-      .from("files")
-      .insert({
-        user_id: user.id,
-        filename,
-        size_bytes: pdfBuffer.byteLength,
-        mime_type: "application/pdf",
-        storage_path: outputPath,
-        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      })
-      .select("id")
-      .single();
-
-    // Record in cheques table
-    await service.from("cheques").insert({
-      user_id: user.id,
-      cheque_number: params.chequeNumber ?? null,
-      payee: params.payee,
-      amount_cents: params.amountCents,
-      currency: "USD",
-      memo: params.memo ?? null,
-      bank_template: params.bankName ?? null,
-      output_file_id: outputFile?.id ?? null,
-    });
-
-    const { data: signed } = await service.storage
-      .from("outputs")
-      .createSignedUrl(outputPath, 3600);
-
-    return NextResponse.json({
-      status: "done",
-      downloadUrl: signed?.signedUrl ?? null,
-      filename,
-    });
-  } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "cheque_failed");
-    console.error("[cheque]", err);
-    return NextResponse.json({ error: "Cheque generation failed" }, { status: 500 });
-  }
+  // No job params: cheque details (account/routing numbers) are never stored on the job.
+  return runJob({
+    service, userId: user.id, tool: "cheque", cost: CREDIT_COST, inputFileIds: [],
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Cheque generation failed",
+    work: async (jobId) => {
+      const pdfBuffer = await generateChequePdf(params);
+      const stored = await storeOutput(service, user.id, jobId,
+        { bytes: new Uint8Array(pdfBuffer), filename, mimeType: "application/pdf", extension: "pdf" }, "Cheque generation failed");
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: async () => {
+          // Record in cheques table (only once the charge is final)
+          await service.from("cheques").insert({
+            user_id: user.id,
+            cheque_number: params.chequeNumber ?? null,
+            payee: params.payee,
+            amount_cents: params.amountCents,
+            currency: params.currency ?? "USD",
+            memo: params.memo ?? null,
+            bank_template: params.bankName ?? null,
+            output_file_id: stored.fileId,
+          });
+          return NextResponse.json({ status: "done", downloadUrl: await signOutput(service, stored.path), filename });
+        },
+      };
+    },
+  });
 }

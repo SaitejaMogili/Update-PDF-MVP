@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { downloadUpload, runJob, signOutput, storeOutput } from "@/lib/jobs/run-file-tool";
+import { EXPIRED_FILE_MESSAGE, isFileExpired } from "@/lib/config/retention";
 import { translatePdf, LANGUAGES } from "@/lib/tools/translate";
+
+export const runtime = "nodejs";
+// OpenAI calls time out at 240 s; the job expires at maxDuration + grace.
+export const maxDuration = 300;
 
 const CREDIT_COST = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -29,104 +34,44 @@ export async function POST(request: Request) {
 
   const { data: file } = await service
     .from("files")
-    .select("id, storage_path, filename, size_bytes")
+    .select("id, storage_path, filename, size_bytes, expires_at")
     .eq("id", fileId)
     .eq("user_id", user.id)
     .single();
 
   if (!file) return NextResponse.json({ error: "File not found" }, { status: 404 });
+  if (isFileExpired(file)) return NextResponse.json({ error: EXPIRED_FILE_MESSAGE }, { status: 410 });
   if ((file.size_bytes ?? 0) > MAX_FILE_SIZE) {
     return NextResponse.json({ error: "File too large (max 10 MB)" }, { status: 413 });
   }
 
-  const debit = await debitCredits(user.id, CREDIT_COST, "translate", fileId);
-  if (!debit.ok) {
-    return NextResponse.json(
-      { error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" },
-      { status: 402 }
-    );
-  }
+  const langSuffix = LANGUAGES[targetLang as keyof typeof LANGUAGES].toLowerCase().replace(/\s+/g, "-");
+  const filename = `${file.filename.replace(/\.pdf$/i, "")}-${langSuffix}.pdf`;
 
-  const { data: job, error: jobError } = await service
-    .from("tool_jobs")
-    .insert({
-      user_id: user.id,
-      tool_slug: "translate",
-      input_file_ids: [fileId],
-      status: "processing",
-      credits_charged: CREDIT_COST,
-      started_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (jobError || !job) {
-    await refundCredits(user.id, CREDIT_COST, "translate_job_create_failed");
-    return NextResponse.json({ error: "Failed to create job" }, { status: 500 });
-  }
-
-  try {
-    const { data: blob, error: dlErr } = await service.storage
-      .from("uploads")
-      .download(file.storage_path);
-    if (dlErr || !blob) throw new Error("Failed to download file");
-
-    const pdfBuffer = await blob.arrayBuffer();
-    const translated = await translatePdf(
-      pdfBuffer,
-      targetLang as keyof typeof LANGUAGES,
-      file.filename
-    );
-
-    const langSuffix = LANGUAGES[targetLang as keyof typeof LANGUAGES].toLowerCase().replace(/\s+/g, "-");
-    const outputPath = `${user.id}/${job.id}.pdf`;
-
-    const { error: uploadErr } = await service.storage
-      .from("outputs")
-      .upload(outputPath, translated, { contentType: "application/pdf", upsert: false });
-    if (uploadErr) throw new Error("Failed to upload translated file");
-
-    const baseName = file.filename.replace(/\.pdf$/i, "");
-    const { data: outputFile } = await service
-      .from("files")
-      .insert({
-        user_id: user.id,
-        filename: `${baseName}-${langSuffix}.pdf`,
-        size_bytes: translated.byteLength,
-        mime_type: "application/pdf",
-        storage_path: outputPath,
-        expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-      })
-      .select("id")
-      .single();
-
-    await service
-      .from("tool_jobs")
-      .update({
-        status: "done",
-        output_file_id: outputFile?.id ?? null,
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", job.id);
-
-    // Generate signed download URL immediately
-    const { data: signed } = await service.storage
-      .from("outputs")
-      .createSignedUrl(outputPath, 3600);
-
-    return NextResponse.json({
-      jobId: job.id,
-      status: "done",
-      downloadUrl: signed?.signedUrl ?? null,
-      filename: `${file.filename.replace(/\.pdf$/i, "")}-${langSuffix}.pdf`,
-    });
-  } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "translate_failed", job.id);
-    await service
-      .from("tool_jobs")
-      .update({ status: "failed", error_message: String(err), completed_at: new Date().toISOString() })
-      .eq("id", job.id);
-    console.error("[translate]", err);
-    return NextResponse.json({ error: "Translation failed" }, { status: 500 });
-  }
+  return runJob({
+    service, userId: user.id, tool: "translate", cost: CREDIT_COST, inputFileIds: [fileId],
+    params: { targetLang },
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Translation failed",
+    work: async (jobId) => {
+      const pdfBytes = await downloadUpload(service, file.storage_path);
+      const translated = await translatePdf(
+        pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength) as ArrayBuffer,
+        targetLang as keyof typeof LANGUAGES,
+        file.filename
+      );
+      const stored = await storeOutput(service, user.id, jobId,
+        { bytes: new Uint8Array(translated), filename, mimeType: "application/pdf", extension: "pdf" }, "Translation failed");
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: async () => NextResponse.json({
+          jobId,
+          status: "done",
+          downloadUrl: await signOutput(service, stored.path),
+          filename,
+        }),
+      };
+    },
+  });
 }

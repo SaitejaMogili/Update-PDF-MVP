@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DOC_TYPES, type DocTypeKey } from "@/lib/tools/voice-to-doc-shared";
+import { VOICE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "type-select" | "record" | "uploading" | "done" | "error";
 
@@ -494,7 +495,7 @@ export function VoiceToDocTool() {
       )}
 
       <p className="text-center text-xs text-slate-400">
-        Audio is processed securely and never stored beyond your session.
+        {VOICE_NOTICE}
       </p>
     </div>
   );
