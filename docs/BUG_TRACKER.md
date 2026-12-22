@@ -9,14 +9,14 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-001 | S1 | Database security | Users can set their own credit balance and plan | Fixed in code (0009/0010) — tested, not applied to live DB | 1–2h |
 | BUG-012 | S1 | Database security | `refund_credits` / `debit_credits` callable from any browser for any user | Fixed in code (0009/0010) — tested, not applied to live DB | (with 001) |
 | BUG-002 | S1 | Cheque | Cheque PDF crashes on every cheque | **Fixed in code** (Unicode font + vector MICR symbols) — 34 tests, samples in `docs/samples/cheque/`; not yet tested signed-in | done |
-| BUG-005 | S2 | PDF.co | PDF→Word and Fill Form call endpoints that don't exist (404) | Open | 1–2h |
-| BUG-006 | S2 | PDF.co | Compress times out (60s) even on a 2-page file | Open | 1–2h |
-| BUG-007 | S2 | PDF.co | PDF→JPG / PDF→PNG save a JSON list of links as a ".zip" | Open | 1–2h |
-| BUG-008 | S2 | PDF.co | Edit PDF saves PDF.co's JSON link file instead of the PDF | Open | 1h |
+| BUG-005 | S2 | PDF.co | PDF→Word and Fill Form call endpoints that don't exist (404) | **Fill Form fixed in code** (`/v1/pdf/edit/add` fields). **PDF→Word: PDF.co has no such endpoint** — tool switched off (503, no charge) until a provider is chosen | decision |
+| BUG-006 | S2 | PDF.co | Compress times out (60s) even on a 2-page file | **Fixed in code:** root cause was polling `GET /job/check?jobid=` (docs: POST with body) and the deprecated `/pdf/optimize`; now `/v2/pdf/compress` + POST job/check, 240 s budget. Real PDF.co run passed 2026-12-22 | done |
+| BUG-007 | S2 | PDF.co | PDF→JPG / PDF→PNG save a JSON list of links as a ".zip" | **Fixed in code:** real images downloaded and checked; 1 page → image, more → ZIP built on our server. Real PDF.co run passed 2026-12-22 | done |
+| BUG-008 | S2 | PDF.co | Edit PDF saves PDF.co's JSON link file instead of the PDF | **Fixed in code:** output checked to be a PDF; also fixed wrong field names (`page/fontSize/fontColor` → `pages/size/color`) and images sent in the text list. Real PDF.co run passed 2026-12-22 | done |
 | BUG-010 | S2 | Privacy | Uploaded/output files are never deleted (no cleanup job) | Open | 2–3h |
 | BUG-003 | S2 | Fonts | "₹" and other non-Latin characters crash PDF generation | **Fixed in code (2026-12-22):** shared document engine `lib/pdf/` with bundled Noto Sans (OFL) — invoice, cheque and all 10 templates. ₹ prints; Indian grouping; DD/MM dates for INR/EUR/GBP. Hindi/Telugu rejected with a clear message (BUG-031) | done |
 | BUG-004 | S2 | Templates | Multi-line text crashes Resume, Salary slip, Daily planner, Content calendar | **Fixed in code (2026-12-22):** every template wraps, keeps paragraphs, paginates (max 40 pages, page numbers), repeats table headers; no silent truncation | done |
-| BUG-009 | S2 (likely) | Text extraction | pdf.js `workerSrc = ""` fails in Node — may break PDF→Text, Chat, Summarize, Translate, Health Score, Brain | Confirm in app | 1–2h |
+| BUG-009 | S2 (likely) | Text extraction | pdf.js `workerSrc = ""` fails in Node — may break PDF→Text, Chat, Summarize, Translate, Health Score, Brain | **Fixed in code:** worker module pre-loaded; pdf.js kept external in the build (worker traced). Real local tests | done |
 | BUG-011 | S2 | Legal | Signup links to /terms and /privacy, both 404 | Open | 2h (+ legal review) |
 | BUG-013 | S3 | Abuse/cost | No rate limiting anywhere | Open | 3–4h |
 | BUG-014 | S3 | Plans | Plan limits not enforced (50 MB for everyone; spec: 25 MB free) and no free-tier watermark on templates | Open | 2h |
@@ -30,7 +30,7 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-023 | S2 | Billing | Webhook ignored database errors and returned 200, so Stripe never retried failed updates | Fixed (webhook) | done |
 | BUG-024 | S3 | Billing | Plan read from subscription metadata, so portal upgrades/downgrades never changed the plan | Fixed (plan from price id) | done |
 | BUG-025 | S3 | Tooling | No ESLint config; `next lint` removed in Next.js 16, so linting never ran | Fixed (eslint.config.mjs) | done |
-| BUG-026 | S4 | Code quality | Pre-existing lint problems — now 6 errors (4 unescaped quotes in chat page, 2 `any` in pdf-text) + 5 warnings; cheque page and renderer ones fixed | Open | 0.5h |
+| BUG-026 | S4 | Code quality | Pre-existing lint problems — now 4 errors (unescaped quotes in chat page) + 5 warnings | Open | 0.25h |
 | BILL-01…07 | — | Billing | Gaps between founder billing direction and code (wallet, prorated upgrades, next-cycle downgrades, grace period, refunds, free refresh, final pricing) — see BILLING_POLICY.md | Not started | — |
 | BUG-028 | S3 | Cheque | Two different `amountToWords` copies; server copy printed "One Million  Thousand Five" for 1,000,005 | Fixed (one shared copy) | done |
 | BUG-029 | S3 | Cheque | Long payee/memo/bank text overflowed into other fields; amount in words was silently truncated | Fixed (shrink-to-fit, 2-line wrap, clear error) | done |
@@ -39,6 +39,13 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-031 | S3 | Fonts | Hindi, Telugu and other Indic scripts can't be printed. Font coverage alone isn't enough: tested with official Noto Devanagari/Telugu — @pdf-lib/fontkit crashes during shaping, and with a workaround the vowel signs and conjuncts are drawn wrongly. Now rejected with a clear 400 message | Open — needs a HarfBuzz shaping step (harfbuzzjs) or a different renderer; see `frontend/src/assets/fonts/README.md` | 1–2 days |
 | BUG-032 | S3 | Fonts | page-numbers, translate, voice-to-doc and watermark still use Helvetica (StandardFonts) and will crash on ₹ / non-Latin text | Open — move them to `lib/pdf/engine.ts` | 2–3h |
 | BUG-033 | S3 | PDF | pdf-lib writes all ToUnicode entries in one block; strict readers garble copy/paste/search after 100 different glyphs | Fixed in engine (`saveDocument` splits blocks); regression-tested | done |
+| BUG-034 | S2 | Costs | Every PDF.co tool costs us ≈ $0.014 per run (25 PDF.co credits) but earns $0.0095 (Pro) / $0.0049 (Business) / $0 (Free) at 1 credit; OCR costs ≈ $0.055 vs $0.0475 earned — see PDF_TOOLS_COSTS.md | Needs pricing decision (no change made) | — |
+| BUG-035 | S3 | Credits | `refund_credits` has no database-level idempotency; app now guarantees one refund per failed job (`runFileTool`) and logs failed refunds, but a DB unique key per job would be safer | Open | 1h + migration |
+| BUG-036 | S2 | Storage | `uploads` bucket only allows `application/pdf`, so Edit PDF image uploads are rejected by Storage | Fixed in migration 0011 — **not applied** to live DB | apply |
+| BUG-037 | S4 | Edit PDF | WebP images can be uploaded but Edit PDF refuses them (PDF.co WebP support unverified); image rotation is refused (PDF.co images have no rotation) | Open — clear 415/400 message today | 0.5h |
+| BUG-038 | S3 | PDF.co | OCR and Protect routes still use the old pattern: no output-type check, raw `console.error(err)`, no shared refund guard | Open — move to `runFileTool` | 1h |
+| BUG-039 | S2 | Hosting / credits | Vercel kills a function at `maxDuration` (300 s on Hobby — docs checked) with no cleanup; a request killed after the debit leaves the user charged and the job stuck in `processing`. Rare today (real jobs 4–13 s, PDF.co budget 240 s) but not prevented | Proposal: docs/JOB_PROCESSING_PROPOSAL.md (Stage 1 reconciliation ≈ 1 day) | 1 day |
+| BUG-040 | S3 | PDF.co | PDF.co reports failures in text (async jobs just say "failed"; sync password errors come back as HTTP 401), so users got generic errors / "unavailable" | Fixed (found by the real run): failure text classified, never shown or logged; re-verified for real at 0 credits | done |
 | FUT-01 | — | Cheque | Indian cheque layout (CTS-2010: IFSC, "or Bearer", A/C payee, Indian date boxes). Today only the US-style layout exists; UI says so | Future task — needs physical validation with an Indian bank | — |
 | FUT-02 | — | Invoice | Invoice has no discount field (not a bug: never built). Totals/taxes/decimals tested | Future feature if wanted | — |
 | BUG-019 | S4 | Cheque | MICR line is not E-13B and not magnetic ink — printed cheques are not machine-readable by banks | Open — needs a licensed E-13B font + MICR toner + bank validation; do not advertise MICR | 2h + physical test |
@@ -98,6 +105,13 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 - **Cheque:** ₹ now a real glyph. UI has a currency selector and says "US-style cheque layout" with a no-bank/no-MICR disclaimer.
 - **Errors:** unsupported script, field over 20,000 characters, over 40 pages, cell taller than a page, bad numbers/dates → `DocumentInputError` → HTTP 400 + refund.
 - **Tests:** `frontend/tests/documents/` (invoice + templates) and `tests/cheque`. Samples: `docs/samples/{invoices,templates,cheque}/`.
+
+### Fix for BUG-005–009 (2026-12-22, branch `fix/pdf-tools-reliability`, uncommitted)
+- **Docs checked:** developer.pdf.co (job-check, pdf-compress, pdf-add, fill-pdf-forms, pdf-to-image, response-codes, credits, limits).
+- **Client** (`frontend/src/lib/pdf-co.ts`): every job async + `POST /v1/job/check {jobid}` (working/success/failed/aborted), 240 s budget; PDF.co status codes mapped to clear user messages (441 password, 442 damaged, 443 permissions, 449/450 page range, 402/401 → "temporarily unavailable"); start requests re-sent only on 429/502/503/504 (PDF.co didn't take the job, so no double charge); polling/downloads retried; results followed through JSON wrappers and checked by file signature (`%PDF-`, JPEG, PNG). No raw PDF.co text or URLs in errors/logs.
+- **Job runner** (`frontend/src/lib/jobs/run-file-tool.ts`): debit → job → process → store → done; any failure refunds **once**, marks the job failed with a safe message, logs only tool/job id/code. Checks before charging: owner, PDF type (415), size (413), empty (400). Downloads now keep the real file name (`Content-Disposition`).
+- **Tools:** Compress `/v2/pdf/compress`; JPG/PNG one image or ZIP; Edit correct field names; Fill Form `/v1/pdf/edit/add` with local field-name check (free); PDF→Text local pdf.js; PDF→Word switched off (503, no charge, banner on page).
+- **Tests:** `frontend/tests/pdf-tools/` — 77 always-on tests (**mocked** PDF.co + **real local** pdf.js) and 14 **real PDF.co** tests (skipped unless `PDFCO_REAL=1`). Real run 2026-12-22: 14/14 passed, **250 credits** (9,775 → 9,525). See docs/PDF_TOOLS_COSTS.md. **No signed-in browser tests** yet.
 
 ### BUG-002 — Cheque printing always crashes (S1) — original report
 - **Where:** `frontend/src/lib/tools/cheque.ts:176-177`.

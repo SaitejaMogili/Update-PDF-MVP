@@ -57,23 +57,25 @@
 |---|---|---|---|---|---|---|---|---|---|
 | JPG → PDF | ✅ | ✅ | Engine (PNG input) | 🟢 | — | — | — | ~$0 | P0 |
 | PNG → PDF | ✅ | shares JPG route | Engine | 🟢 | — | — | — | ~$0 | P1 |
-| PDF → JPG | ✅ | ✅ | Engine (PDF.co) | 🔴 saves a JSON list of links as ".zip" | — | BUG-007 | 1–2h | 25 PDF.co credits (2 pages) | P0 |
-| PDF → PNG | ✅ | ✅ | Engine (PDF.co) | 🔴 same as above | — | BUG-007 | (with above) | 25 credits | P2 |
-| PDF → Word | ✅ | ✅ | Engine (PDF.co) | 🔴 PDF.co returns 404 (wrong endpoint) | — | BUG-005 | 1h | — | P0 |
-| PDF → Text | ✅ | ✅ | Engine | 🟡 pdf.js worker error in isolated test — confirm in app | — | BUG-009 (likely) | 1–2h | ~$0 | P1 |
-| Compress | ✅ | ✅ | Engine (PDF.co) | 🔴 timed out after 60s on a 2-page file | — | BUG-006 | 1–2h | — | P0 |
+| PDF → JPG | ✅ | ✅ | Engine (PDF.co) | 🟢 fixed — real PDF.co run passed 2026-12-22 (output files verified); signed-in UI test pending. 1 page → .jpg, more → ZIP of page images | — | BUG-007 | done | 25 PDF.co credits/call (≈ $0.014) | P0 |
+| PDF → PNG | ✅ | ✅ | Engine (PDF.co) | 🟢 fixed — real PDF.co run passed 2026-12-22 (output files verified); signed-in UI test pending. 1 page → .png, more → ZIP | — | BUG-007 | done | 25 credits/call | P2 |
+| PDF → Word | ✅ (shows "unavailable") | ✅ (503, no charge) | — | ⛔ switched off: PDF.co has no PDF→Word endpoint. Needs a provider decision | — | BUG-005 | decision | — | P0 |
+| PDF → Text | ✅ | ✅ | Local pdf.js (free) | 🟢 fixed in code — real local tests (1/3 pages, Unicode, scanned, encrypted, corrupt); needs signed-in check | — | BUG-009 | done | ~$0 (100 pages ≈ 0.2 s) | P1 |
+| Compress | ✅ | ✅ | Engine (PDF.co) | 🟢 fixed — real PDF.co run passed 2026-12-22 (output files verified); signed-in UI test pending. Now /v2/pdf/compress + correct job polling | — | BUG-006 | done | 25 credits/call | P0 |
 | Protect (password) | ✅ | ✅ | Engine (PDF.co) | 🟢 valid PDF returned | — | — | — | 25 credits | P1 |
 | Word/Excel/PPT → PDF, PDF → Excel/PPT, HTML → PDF | ❌ | partial lib | — | ⚪ not built | — | — | — | — | P3 (post-beta) |
 
 \* PDF.co credits measured on this account (10,000 credits available on 2026-12-22). Dollar cost depends on your PDF.co plan — divide plan price by plan credits.
+
+> **Costs:** see [PDF_TOOLS_COSTS.md](PDF_TOOLS_COSTS.md) — every PDF.co tool costs ≈ $0.014 per run, more than a 1-credit charge earns on any plan.
 
 ## 3. OCR & editing
 
 | Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Cost / run | Priority |
 |---|---|---|---|---|---|---|---|---|---|
 | OCR | ✅ | ✅ | Engine (PDF.co) | 🟢 searchable PDF returned | — | — | — | **100 credits** (2 pages) — most expensive tool | P1 |
-| Edit PDF (add text/image) | ✅ | ✅ | Engine (PDF.co) | 🔴 saves PDF.co's JSON link file as the PDF | — | BUG-008 | 1h | 25 credits | P1 |
-| Fill PDF Form | ✅ | ✅ | Engine (PDF.co) | 🔴 PDF.co returns 404 (`/pdf/form/fill` doesn't exist) | — | BUG-005 | 1–2h | — | P2 |
+| Edit PDF (add text/image) | ✅ | ✅ | Engine (PDF.co) | 🟢 fixed — real PDF.co run passed 2026-12-22 (output files verified); signed-in UI test pending. Images also need migration 0011 (BUG-036) | — | BUG-008 | done | 25 credits/call | P1 |
+| Fill PDF Form | ✅ | ✅ | Engine (PDF.co) | 🟢 fixed — real PDF.co run passed 2026-12-22 (output files verified); signed-in UI test pending. Field names checked locally before charging | — | BUG-005 | done | 25 credits/call | P2 |
 
 ## 4. AI tools
 

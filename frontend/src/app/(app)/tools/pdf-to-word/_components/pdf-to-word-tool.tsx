@@ -139,6 +139,9 @@ export function PdfToWordTool() {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-800">
+        PDF to Word is temporarily unavailable while we move it to a new conversion service. No credits are used if you try.
+      </div>
       {!file && (
         <div
           onClick={() => inputRef.current?.click()}
@@ -181,7 +184,7 @@ export function PdfToWordTool() {
           </div>
           <div className="flex items-center justify-between px-5 py-4">
             <p className="text-xs text-slate-400">Ready to convert — 1 credit will be used</p>
-            <Button onClick={handleConvert} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
+            <Button onClick={handleConvert} disabled className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
               <FileType className="h-4 w-4" />
               Convert to Word
             </Button>

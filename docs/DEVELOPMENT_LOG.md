@@ -74,6 +74,30 @@ Fix BUG-003 (₹ crashes) and BUG-004 (multi-line template crashes) with one reu
 - Not tested signed in (UI, real routes). Branch was already pushed earlier for the PR; this work is **uncommitted** and not pushed.
 - Next: BUG-032, then PDF.co tools (BUG-005–008).
 
+## 2026-12-22 — Day 1 (cont.): PDF tool reliability (BUG-005–009)
+### Objective
+Restore Compress, PDF→Word, Fill Form, Edit, PDF→JPG/PNG, PDF→Text; make processing reliable and safe for credits and privacy; document costs.
+### Done
+- Checked PDF.co's official docs first. Findings: compress moved to `/v2/pdf/compress`; job/check is POST with a body (the old GET polling is why compress "timed out"); fill forms is `/v1/pdf/edit/add` `fields`; **no PDF→Word endpoint exists**.
+- New PDF.co client, shared job runner (one refund per failure, safe logs, checks before charging), seven tools rewritten; PDF→Word switched off with no charge.
+- PDF→Text fixed locally (BUG-009); image tools return a real image or ZIP; downloads keep their names.
+- Migration 0011 written (uploads accept images) — not applied.
+- Costs: docs/PDF_TOOLS_COSTS.md — PDF.co ≈ $0.014 per run, which loses money at 1 credit on every plan.
+### Checks
+- vitest 235/235 (164 old + 71 new) · tsc clean · build OK · lint 4 errors / 5 warnings, all pre-existing.
+### Not done
+- Real PDF.co calls (needs approval, ≈ 250 credits) · signed-in browser tests · migration 0011 · PDF→Word provider · pricing decision.
+- Branch `fix/pdf-tools-reliability` (from `fix/lock-credits-security`), uncommitted, not pushed.
+
+## 2026-12-22 — Day 1 (cont.): real PDF.co verification + hosting risk
+### Done
+- Real PDF.co run (approved, budget 350): 14/14 passed, **250 credits** (balance 9,775 → 9,525). Compress 95 % smaller; JPG/PNG ZIPs open in Windows; edit placement exact; form fields filled. Outputs in `docs/samples/pdf-tools/`.
+- Found BUG-040 (PDF.co failure text / sync 401 for passwords) → fixed, re-verified for real at 0 credits.
+- Vercel limits checked (300 s Hobby max, killed with no hook) → BUG-039 raised to S2; proposal in docs/JOB_PROCESSING_PROPOSAL.md.
+- Tool-by-tool PDF.co / local / browser comparison in docs/PDF_TOOLS_COSTS.md.
+### Checks
+- See the commit for this milestone: full suite, tsc, build.
+
 ## Template for each session
 
 ```

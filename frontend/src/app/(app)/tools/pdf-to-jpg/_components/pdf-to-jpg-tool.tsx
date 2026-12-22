@@ -16,6 +16,7 @@ export function PdfToJpgTool() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [file, setFile] = useState<File | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [isZip, setIsZip] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,6 +90,7 @@ export function PdfToJpgTool() {
         const poll = await pollRes.json();
         if (poll.status === "done" && poll.downloadUrl) {
           setDownloadUrl(poll.downloadUrl);
+          setIsZip(String(poll.filename ?? ".zip").toLowerCase().endsWith(".zip"));
           setPhase("done");
           return;
         }
@@ -112,13 +114,13 @@ export function PdfToJpgTool() {
         </div>
         <h2 className="mb-1 text-lg font-bold text-slate-900">Conversion complete!</h2>
         <p className="mb-6 text-sm text-slate-500">
-          Each page has been converted to a JPG. Download the ZIP to get all images.
+          {isZip ? "Each page has been converted to a JPG. Download the ZIP to get all images." : "Your page has been converted to a JPG."}
         </p>
         <div className="flex items-center justify-center gap-3">
           <a href={downloadUrl} download>
             <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
               <Download className="h-4 w-4" />
-              Download ZIP
+              {isZip ? "Download ZIP" : "Download JPG"}
             </Button>
           </a>
           <Button variant="outline" onClick={reset}>Convert another</Button>
@@ -182,7 +184,7 @@ export function PdfToJpgTool() {
             </button>
           </div>
           <div className="flex items-center justify-between px-5 py-4">
-            <p className="text-xs text-slate-400">Each page → 1 JPG, delivered as ZIP — 1 credit</p>
+            <p className="text-xs text-slate-400">Each page → 1 JPG (several pages come as a ZIP) — 1 credit</p>
             <Button onClick={handleConvert} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
               <Image className="h-4 w-4" />
               Convert to JPG

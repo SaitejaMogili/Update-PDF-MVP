@@ -16,6 +16,7 @@ export function PdfToPngTool() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [file, setFile] = useState<File | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [isZip, setIsZip] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -57,7 +58,12 @@ export function PdfToPngTool() {
       while (n < 60) {  // image conversions can take longer
         await new Promise((r) => setTimeout(r, 1500));
         const poll = await (await fetch(`/api/jobs/${jobId}`)).json();
-        if (poll.status === "done" && poll.downloadUrl) { setDownloadUrl(poll.downloadUrl); setPhase("done"); return; }
+        if (poll.status === "done" && poll.downloadUrl) {
+          setDownloadUrl(poll.downloadUrl);
+          setIsZip(String(poll.filename ?? ".zip").toLowerCase().endsWith(".zip"));
+          setPhase("done");
+          return;
+        }
         if (poll.status === "failed") throw new Error(poll.error ?? "Server-side failure");
         n++;
       }
@@ -74,11 +80,11 @@ export function PdfToPngTool() {
           <CheckCircle className="h-7 w-7 text-emerald-600" />
         </div>
         <h2 className="mb-1 text-lg font-bold text-slate-900">PNG images ready!</h2>
-        <p className="mb-6 text-sm text-slate-500">One PNG per page, packaged in a ZIP.</p>
+        <p className="mb-6 text-sm text-slate-500">{isZip ? "One PNG per page, packaged in a ZIP." : "Your page has been converted to a PNG."}</p>
         <div className="flex items-center justify-center gap-3">
           <a href={downloadUrl} download>
             <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
-              <Download className="h-4 w-4" /> Download ZIP
+              <Download className="h-4 w-4" /> {isZip ? "Download ZIP" : "Download PNG"}
             </Button>
           </a>
           <Button variant="outline" onClick={reset}>Convert another</Button>

@@ -15,7 +15,7 @@ export async function GET(
 
   const { data: job, error } = await service
     .from("tool_jobs")
-    .select("id, status, error_message, output_file_id, files(storage_path, size_bytes)")
+    .select("id, status, error_message, output_file_id, files(storage_path, size_bytes, filename, mime_type)")
     .eq("id", jobId)
     .eq("user_id", user.id)
     .single();
@@ -26,15 +26,20 @@ export async function GET(
 
   let downloadUrl: string | null = null;
   let outputSizeBytes: number | null = null;
+  let filename: string | null = null;
+  let mimeType: string | null = null;
 
   if (job.status === "done" && job.output_file_id) {
     const outputFile = Array.isArray(job.files) ? job.files[0] : job.files;
     if (outputFile?.storage_path) {
       const { data: signed } = await service.storage
         .from("outputs")
-        .createSignedUrl(outputFile.storage_path, 3600);
+        // download: sets Content-Disposition so the browser saves "report-compressed.pdf", not "<job id>.pdf"
+        .createSignedUrl(outputFile.storage_path, 3600, { download: outputFile.filename || true });
       downloadUrl = signed?.signedUrl ?? null;
       outputSizeBytes = outputFile.size_bytes ?? null;
+      filename = outputFile.filename ?? null;
+      mimeType = outputFile.mime_type ?? null;
     }
   }
 
@@ -44,5 +49,7 @@ export async function GET(
     error: job.error_message ?? null,
     downloadUrl,
     outputSizeBytes,
+    filename,
+    mimeType,
   });
 }
