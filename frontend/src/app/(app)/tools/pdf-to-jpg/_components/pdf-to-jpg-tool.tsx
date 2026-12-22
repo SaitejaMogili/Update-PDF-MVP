@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { FileText, Upload, Loader2, Download, CheckCircle, Image } from "lucide-react";
+import { FileText, Upload, Loader2, Download, CheckCircle, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
@@ -186,7 +186,7 @@ export function PdfToJpgTool() {
           <div className="flex items-center justify-between px-5 py-4">
             <p className="text-xs text-slate-400">Each page → 1 JPG (several pages come as a ZIP) — 1 credit</p>
             <Button onClick={handleConvert} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
-              <Image className="h-4 w-4" />
+              <ImageIcon className="h-4 w-4" />
               Convert to JPG
             </Button>
           </div>

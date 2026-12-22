@@ -32,7 +32,6 @@ export function ChatTool() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [file, setFile] = useState<File | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [fileId, setFileId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -73,7 +72,6 @@ export function ChatTool() {
       });
       if (!putRes.ok) throw new Error("Failed to upload file");
 
-      setFileId(fid);
       setPhase("ingesting");
 
       // Ingest (embed chunks)
@@ -189,7 +187,6 @@ export function ChatTool() {
     setPhase("idle");
     setFile(null);
     setSessionId(null);
-    setFileId(null);
     setMessages([]);
     setInput("");
     setErrorMsg(null);
@@ -308,7 +305,7 @@ export function ChatTool() {
             </div>
             <div>
               <p className="text-sm font-semibold text-slate-700">Ask anything about your document</p>
-              <p className="mt-1 text-xs text-slate-400">Try "Summarize this document" or "What are the key clauses?"</p>
+              <p className="mt-1 text-xs text-slate-400">Try &ldquo;Summarize this document&rdquo; or &ldquo;What are the key clauses?&rdquo;</p>
             </div>
           </div>
         )}

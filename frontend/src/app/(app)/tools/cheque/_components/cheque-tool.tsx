@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download, CheckCircle, Loader2, Upload, X } from "lucide-react";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { chequeAmountWords, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque-shared";
 
@@ -266,7 +267,7 @@ export function ChequeTool() {
           <div className="px-5 py-5">
             {signaturePreview ? (
               <div className="flex items-center gap-3">
-                <img src={signaturePreview} alt="Signature" className="h-12 max-w-[200px] rounded border border-slate-200 object-contain bg-white p-1" />
+                <Image src={signaturePreview} alt="Signature" width={200} height={48} unoptimized className="h-12 w-auto max-w-[200px] rounded border border-slate-200 object-contain bg-white p-1" />
                 <button onClick={() => { setSignatureFile(null); setSignaturePreview(null); }} className="text-xs text-slate-400 hover:text-red-500 transition-colors">
                   <X className="h-4 w-4" />
                 </button>
@@ -397,7 +398,7 @@ function ChequePreview({
           </div>
           <div className="text-right border-t border-slate-800 pt-0.5 min-w-[100px]">
             {signaturePreview
-              ? <img src={signaturePreview} alt="sig" className="h-6 max-w-[100px] object-contain ml-auto" />
+              ? <Image src={signaturePreview} alt="Signature" width={100} height={24} unoptimized className="h-6 w-auto max-w-[100px] object-contain ml-auto" />
               : <span className="text-[8px] text-slate-400">AUTHORIZED SIGNATURE</span>}
           </div>
         </div>

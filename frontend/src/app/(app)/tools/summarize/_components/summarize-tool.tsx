@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Sparkles, Upload, FileText, CheckCircle, Loader2, Copy, Check } from "lucide-react";
+import { Sparkles, Upload, FileText, Loader2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SummaryResult } from "@/lib/tools/summarize";
 
