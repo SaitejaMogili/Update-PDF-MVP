@@ -128,6 +128,16 @@ Restore Compress, PDF→Word, Fill Form, Edit, PDF→JPG/PNG, PDF→Text; make p
 ### Checks
 - 449 tests pass (36 new), 14 real-API skipped; tsc 0; lint 0 problems; build 0. Full suite run twice.
 
+## 2026-12-23 — Day 2: PR, CI, dependency fixes, privacy review
+### Done
+- PR #1 opened (ready for review, not merged): https://github.com/SaitejaMogili/Update-PDF-MVP/pull/1
+- CI workflow (.github/workflows/ci.yml): npm ci, tsc, lint, tests, build, prod audit, gitleaks, dependency review; read-only permissions, no secrets. First run: verify job ✅ (449 tests); gitleaks flagged a synthetic test password (reviewed, added to .gitleaksignore); dependency review needs "Dependency graph" enabled in repo settings.
+- BUG-049: Next 16.2.6 → 16.5.3, pdf.js 5 → 6, npm audit fix → 0 production vulnerabilities.
+- Privacy review (docs/PRIVACY_DATA_LIFECYCLE.md): BUG-046 (account deletion broken), BUG-047 (chat never deleted), BUG-048 (false retention claims) fixed with migration 0016, app changes and tests.
+- Staging guide (docs/STAGING_SETUP.md) and smoke-test checklist (docs/SMOKE_TEST_CHECKLIST.md).
+### Checks
+- See final commit message (full suite, tsc, lint, build).
+
 ## Template for each session
 
 ```

@@ -25,11 +25,16 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - ✅ BUG-002 cheque fixed in code (2026-12-22) — founder to print one sample at 100% scale on plain paper and check alignment
 - ✅ BUG-003 (₹ / Unicode) and BUG-004 (templates) fixed in code (2026-12-22) — founder to generate one INR invoice and one resume while signed in
 - ✅ BUG-005–009 PDF tools fixed; real PDF.co run 14/14 passed (2026-12-22, 250 credits) — ⬜ signed-in browser test of each tool
-- 🟡 Credit reconciliation for all 29 charging routes (BUG-039/041) built and tested locally — ⬜ apply migrations 0011–0015 in order (founder approval, runbook) — ⬜ set `CRON_SECRET` (≥ 32 chars) in Vercel — ⬜ schedule pg_cron (`supabase/scripts/schedule_reconcile_jobs.sql`) — ⬜ deploy
+- 🟡 Credit reconciliation for all 29 charging routes (BUG-039/041) built and tested locally — ⬜ apply migrations 0011–0016 in order (founder approval, runbook) — ⬜ set `CRON_SECRET` (≥ 32 chars) in Vercel — ⬜ schedule pg_cron (`supabase/scripts/schedule_reconcile_jobs.sql`) — ⬜ deploy
 - ✅ All charging routes on the job lifecycle (BUG-041, 2026-12-22)
 - ✅ Lint clean (0 errors, 0 warnings)
 - ⬜ Pull request reviewed and merged (founder)
-- ⬜ Deploy order: migrations 0011–0015 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
+- ✅ CI on every PR (type-check, lint, tests, build, audit, secret scan) — ⬜ enable GitHub "Dependency graph" so the dependency-review job can run
+- ✅ Dependency vulnerabilities fixed (BUG-049)
+- ✅ Retention notices accurate (BUG-048) — ⬜ **Privacy policy + Terms pages** (BUG-011; `/privacy` linked from sign-up is a 404) — must cover processors, backups, Brain retention (docs/PRIVACY_DATA_LIFECYCLE.md)
+- ⬜ Staging project + preview (docs/STAGING_SETUP.md) — ⬜ signed-in smoke test (docs/SMOKE_TEST_CHECKLIST.md)
+- ⬜ Account deletion works in production (needs 0016, BUG-046)
+- ⬜ Deploy order: migrations 0011–0016 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
 - ⬜ Apply migration 0011 (uploads bucket accepts images, for Edit PDF) — founder approval
 - ⬜ Decide PDF→Word provider (BUG-005) and PDF.co tool pricing (BUG-034, see PDF_TOOLS_COSTS.md)
 - ✅ Vercel: 300 s is the Hobby maximum and default with Fluid compute (docs checked) — routes use 300

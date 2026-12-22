@@ -189,7 +189,7 @@ select policyname from pg_policies where schemaname='storage' and tablename='obj
 Then: run Summarize once (job `done`, `output_file_id` null, one `job_charge:summarize` ledger row) and open one tool's download link (still works — signed URL).
 
 ## Deploy order
-1. Backup. 2. Apply 0012 → 0013 → 0014 → 0015. 3. Deploy app code. 4. Set `CRON_SECRET` (≥ 32 chars). 5. Optional pg_cron scripts.
+1. Backup. 2. Apply 0012 → 0013 → 0014 → 0015 → 0016. 3. Deploy app code. 4. Set `CRON_SECRET` (≥ 32 chars). 5. Optional pg_cron scripts.
 Old app code keeps working after the migrations (it uses the service role and the old functions); the new app code **does not** work before them (tools answer 503 "couldn't start this job — not charged").
 
 ## Tested (isolated PGlite)
@@ -235,3 +235,37 @@ Then call the endpoint once with the secret (from a trusted shell, secret from a
 
 ## Tested (isolated PGlite)
 `tests/db/file-cleanup.test.ts` (18: rules, running jobs, chat/Brain, logos, history FKs, abandoned uploads, cross-user, orphans, retries, permissions, before/after, rollback) and `tests/files/cleanup.test.ts` (runner + Storage failures + config + route auth).
+
+
+---
+
+# Migration 0016 — chat retention and account deletion (BUG-046, BUG-047)
+
+**Not applied.** Apply after 0015. Backward-compatible: the old app code doesn't call the new function, and the new code treats a missing function as a non-fatal cleanup error.
+
+| Change | Risk | Note |
+|---|---|---|
+| `enforce_tool_job_transition`: allow `user_id` → NULL only | Low — owner changes to another user are still rejected (tested) | Fixes account deletion |
+| `brain_agents.user_id` → ON DELETE CASCADE; `audit_logs.user_id` → ON DELETE SET NULL | Low — brief lock | |
+| `purge_expired_chat_sessions(limit)` (service_role only) + index on `chat_sessions.expires_at` | Low | **First run deletes every chat older than 30 days** (intended; they were promised to expire) |
+
+## Before applying (read-only)
+```sql
+select count(*) from public.chat_sessions where expires_at < now();   -- conversations the first cleanup run will delete
+select count(*) from public.brain_agents where user_id is not null;   -- custom agents that now cascade with their owner
+```
+
+## Verify after applying (read-only)
+```sql
+select has_function_privilege('authenticated', 'public.purge_expired_chat_sessions(integer)', 'execute');  -- false
+```
+Then on **staging**: create a user, run one tool, delete the account in Settings → succeeds; the job row remains with `user_id` null.
+
+## Rollback
+`supabase/rollbacks/0016_privacy_retention.down.sql` — re-breaks account deletion; purged chats can't be restored.
+
+## Tested (isolated PGlite)
+`tests/db/privacy-retention.test.ts` (account deletion before/after, anonymised history, owner change still blocked, chat purge + index removal, permissions, rollback/re-apply), `tests/files/cleanup.test.ts` (purge inside the cleanup run; purge failure non-fatal).
+
+## Production state check (fill in before applying anything)
+Use the queries in `docs/STAGING_SETUP.md` §1 and record: date, which of 0009–0016 are present.
