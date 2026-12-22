@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLANS } from "@/lib/config/pricing";
 
 export default function PricingPage() {
   const [loading, setLoading] = useState<string | null>(null);
+  const router = useRouter();
 
   const handleUpgrade = async (plan: "pro" | "business") => {
     setLoading(plan);
@@ -18,7 +20,7 @@ export default function PricingPage() {
         body: JSON.stringify({ plan }),
       });
       if (res.status === 401) {
-        window.location.href = `/login?next=/pricing`;
+        router.push("/login?next=/pricing");
         return;
       }
       const { url, error } = await res.json();

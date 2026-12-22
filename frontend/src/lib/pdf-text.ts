@@ -33,11 +33,14 @@ export async function extractPdfPages(buffer: ArrayBuffer | Uint8Array): Promise
   const pdfjs = await loadPdfJs();
   const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0));
 
+  // Destroy through the loading task: works on pdf.js 5 and 6 (6 removed PDFDocumentProxy.destroy()).
+  const task = pdfjs.getDocument({ data, verbosity: 0 });
   let doc;
   try {
-    doc = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
+    doc = await task.promise;
   } catch (err) {
     const name = (err as { name?: string })?.name;
+    void task.destroy();
     if (name === "PasswordException") {
       throw new ToolError("password_protected", "This PDF is password-protected. Remove the password and try again.", 400);
     }
@@ -61,7 +64,7 @@ export async function extractPdfPages(buffer: ArrayBuffer | Uint8Array): Promise
     }
     return pages;
   } finally {
-    await doc.destroy();
+    await task.destroy();
   }
 }
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { Upload, Loader2, Download, CheckCircle, PenLine, X, MousePointer, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -97,6 +97,8 @@ export function EditTool() {
   const imgInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
+  // pdf.js 6: documents are destroyed through their loading task.
+  const pdfTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
 
   // Load PDF on file change
@@ -104,7 +106,7 @@ export function EditTool() {
     if (!file) return;
     let cancelled = false;
     (async () => {
-      if (pdfDocRef.current) { pdfDocRef.current.destroy(); pdfDocRef.current = null; }
+      if (pdfTaskRef.current) { void pdfTaskRef.current.destroy(); pdfTaskRef.current = null; pdfDocRef.current = null; }
       setPhase("loading");
       setPageSizes([]);
       setAnnotations([]);
@@ -112,8 +114,10 @@ export function EditTool() {
       setPendingPos(null);
       try {
         const data = new Uint8Array(await file.arrayBuffer());
-        const doc = await pdfjsLib.getDocument({ data }).promise;
-        if (cancelled) { doc.destroy(); return; }
+        const task = pdfjsLib.getDocument({ data });
+        const doc = await task.promise;
+        if (cancelled) { void task.destroy(); return; }
+        pdfTaskRef.current = task;
         pdfDocRef.current = doc;
         const sizes: PageSize[] = [];
         for (let i = 1; i <= doc.numPages; i++) {
@@ -215,7 +219,7 @@ export function EditTool() {
   };
 
   const reset = () => {
-    if (pdfDocRef.current) { pdfDocRef.current.destroy(); pdfDocRef.current = null; }
+    if (pdfTaskRef.current) { void pdfTaskRef.current.destroy(); pdfTaskRef.current = null; pdfDocRef.current = null; }
     annotations.forEach((a) => { if (a.kind === "image") URL.revokeObjectURL(a.localUrl); });
     if (draftImageUrl) URL.revokeObjectURL(draftImageUrl);
     setPhase("idle");
