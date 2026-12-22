@@ -54,7 +54,7 @@ const sections: LegalSection[] = [
         <li>Paid plans are billed in advance each month through Stripe and <strong>renew automatically</strong> until cancelled.</li>
         <li>You can cancel at any time from the billing portal in Settings. Paid features continue until the end of the period you have paid for; then your account moves to the Free plan.</li>
         <li>Payments are non-refundable, including for partly used periods, except where the law requires otherwise.</li>
-        <li><strong>Cancel your subscription before deleting your account.</strong> Deleting the account does not by itself stop billing.</li>
+        <li><strong>Cancel your subscription before deleting your account.</strong> Account deletion is unavailable while a subscription can still renew.</li>
         <li>We may change prices or plan allowances. Changes to a paid plan apply from your next billing period, and we will tell you at least 30 days in advance.</li>
         <li>Prices exclude taxes unless stated; you are responsible for applicable taxes.</li>
       </ul>

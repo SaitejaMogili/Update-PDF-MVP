@@ -4,6 +4,11 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import {
+  ACTIVE_SUBSCRIPTION_MESSAGE,
+  SUBSCRIPTION_CHECK_FAILED_MESSAGE,
+  subscriptionStillBills,
+} from "@/lib/billing/deletion-guard";
 
 type ActionState = { error?: string; success?: boolean; message?: string } | null;
 
@@ -100,6 +105,16 @@ export async function deleteAccount(
   if (!user) return { error: "Not authenticated" };
 
   const service = createServiceClient();
+
+  // BUG-050: never delete an account whose Stripe subscription can still charge.
+  // Fail closed: if the check itself fails, don't delete.
+  const { data: subs, error: subError } = await service
+    .from("subscriptions")
+    .select("status, cancel_at_period_end")
+    .eq("user_id", user.id);
+  if (subError) return { error: SUBSCRIPTION_CHECK_FAILED_MESSAGE };
+  if ((subs ?? []).some(subscriptionStillBills)) return { error: ACTIVE_SUBSCRIPTION_MESSAGE };
+
   const { error } = await service.auth.admin.deleteUser(user.id);
   if (error) return { error: "Failed to delete account. Please try again." };
 

@@ -10,8 +10,12 @@ export function DeleteAccount() {
   return (
     <form action={action} className="space-y-4">
       <div className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
-        This will permanently delete your account, all your files, and cancel any active
-        subscription. <strong>This cannot be undone.</strong>
+        This will permanently delete your account, saved work, chats and Brain workspaces.{" "}
+        <strong>This cannot be undone.</strong>
+        <span className="mt-1 block">
+          Have a paid plan? Cancel it first under Billing (Manage), because deleting your account
+          doesn&apos;t stop billing on its own.
+        </span>
       </div>
 
       <div className="space-y-1">

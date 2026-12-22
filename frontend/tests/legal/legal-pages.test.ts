@@ -70,8 +70,9 @@ describe("Terms of Service", () => {
     expect(terms).toContain("returned automatically");
     expect(terms).toContain("renew automatically");
     expect(terms).toContain("unused credits do not roll over");
-    // account deletion does not cancel Stripe today (BUG-050) — the terms must say so until fixed
+    // matches the deletion guard (BUG-050): deletion is refused while a subscription can renew
     expect(terms).toContain("Cancel your subscription before deleting your account");
+    expect(terms).toContain("unavailable while a subscription can still renew");
   });
 
   it("forbids cheque and invoice fraud and disclaims professional advice", () => {

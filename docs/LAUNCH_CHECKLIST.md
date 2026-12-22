@@ -32,7 +32,7 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - ✅ CI on every PR (type-check, lint, tests, build, audit, secret scan) — ⬜ enable GitHub "Dependency graph" so the dependency-review job can run
 - ✅ Dependency vulnerabilities fixed (BUG-049)
 - ✅ Retention notices accurate (BUG-048) — ✅ Privacy policy + Terms pages drafted (BUG-011) — ⬜ **fill in operator, address, contact email, governing law in `frontend/src/lib/config/legal.ts`, lawyer review, then set `reviewed: true`** (the "Draft" notice disappears)
-- ⬜ Account deletion cancels or blocks an active subscription (BUG-050)
+- ✅ Account deletion blocked while a subscription can still charge (BUG-050)
 - ⬜ Staging project + preview (docs/STAGING_SETUP.md) — ⬜ signed-in smoke test (docs/SMOKE_TEST_CHECKLIST.md)
 - ⬜ Account deletion works in production (needs 0016, BUG-046)
 - ⬜ Deploy order: migrations 0011–0016 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
