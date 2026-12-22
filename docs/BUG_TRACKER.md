@@ -14,8 +14,8 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-007 | S2 | PDF.co | PDF→JPG / PDF→PNG save a JSON list of links as a ".zip" | Open | 1–2h |
 | BUG-008 | S2 | PDF.co | Edit PDF saves PDF.co's JSON link file instead of the PDF | Open | 1h |
 | BUG-010 | S2 | Privacy | Uploaded/output files are never deleted (no cleanup job) | Open | 2–3h |
-| BUG-003 | S2 | Fonts | "₹" and other non-Latin characters crash PDF generation | **Partly fixed:** cheque uses the new font helper (`lib/pdf/fonts.ts`); invoice + other templates still use Helvetica. ₹/Indic need a Noto font (not bundled) | 2–3h |
-| BUG-004 | S2 | Templates | Multi-line text crashes Resume, Salary slip, Daily planner, Content calendar | Open | 1h |
+| BUG-003 | S2 | Fonts | "₹" and other non-Latin characters crash PDF generation | **Fixed in code (2026-12-22):** shared document engine `lib/pdf/` with bundled Noto Sans (OFL) — invoice, cheque and all 10 templates. ₹ prints; Indian grouping; DD/MM dates for INR/EUR/GBP. Hindi/Telugu rejected with a clear message (BUG-031) | done |
+| BUG-004 | S2 | Templates | Multi-line text crashes Resume, Salary slip, Daily planner, Content calendar | **Fixed in code (2026-12-22):** every template wraps, keeps paragraphs, paginates (max 40 pages, page numbers), repeats table headers; no silent truncation | done |
 | BUG-009 | S2 (likely) | Text extraction | pdf.js `workerSrc = ""` fails in Node — may break PDF→Text, Chat, Summarize, Translate, Health Score, Brain | Confirm in app | 1–2h |
 | BUG-011 | S2 | Legal | Signup links to /terms and /privacy, both 404 | Open | 2h (+ legal review) |
 | BUG-013 | S3 | Abuse/cost | No rate limiting anywhere | Open | 3–4h |
@@ -30,12 +30,17 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 | BUG-023 | S2 | Billing | Webhook ignored database errors and returned 200, so Stripe never retried failed updates | Fixed (webhook) | done |
 | BUG-024 | S3 | Billing | Plan read from subscription metadata, so portal upgrades/downgrades never changed the plan | Fixed (plan from price id) | done |
 | BUG-025 | S3 | Tooling | No ESLint config; `next lint` removed in Next.js 16, so linting never ran | Fixed (eslint.config.mjs) | done |
-| BUG-026 | S4 | Code quality | 10 pre-existing lint errors (unescaped quotes in chat/cheque pages, `any` in pdf-text, prefer-const in renderer) + 6 warnings | Open | 0.5h |
+| BUG-026 | S4 | Code quality | Pre-existing lint problems — now 6 errors (4 unescaped quotes in chat page, 2 `any` in pdf-text) + 5 warnings; cheque page and renderer ones fixed | Open | 0.5h |
 | BILL-01…07 | — | Billing | Gaps between founder billing direction and code (wallet, prorated upgrades, next-cycle downgrades, grace period, refunds, free refresh, final pricing) — see BILLING_POLICY.md | Not started | — |
 | BUG-028 | S3 | Cheque | Two different `amountToWords` copies; server copy printed "One Million  Thousand Five" for 1,000,005 | Fixed (one shared copy) | done |
 | BUG-029 | S3 | Cheque | Long payee/memo/bank text overflowed into other fields; amount in words was silently truncated | Fixed (shrink-to-fit, 2-line wrap, clear error) | done |
 | BUG-030 | S4 | Cheque | Corrupt signature image silently skipped (cheque printed unsigned with no warning) | Fixed (clear 400 error) | done |
 | BUG-027 | S3 | Billing | Refunds/chargebacks don't claw back credits; free plan has no monthly refresh despite pricing copy — see BILLING_POLICY.md | Needs decision | — |
+| BUG-031 | S3 | Fonts | Hindi, Telugu and other Indic scripts can't be printed. Font coverage alone isn't enough: tested with official Noto Devanagari/Telugu — @pdf-lib/fontkit crashes during shaping, and with a workaround the vowel signs and conjuncts are drawn wrongly. Now rejected with a clear 400 message | Open — needs a HarfBuzz shaping step (harfbuzzjs) or a different renderer; see `frontend/src/assets/fonts/README.md` | 1–2 days |
+| BUG-032 | S3 | Fonts | page-numbers, translate, voice-to-doc and watermark still use Helvetica (StandardFonts) and will crash on ₹ / non-Latin text | Open — move them to `lib/pdf/engine.ts` | 2–3h |
+| BUG-033 | S3 | PDF | pdf-lib writes all ToUnicode entries in one block; strict readers garble copy/paste/search after 100 different glyphs | Fixed in engine (`saveDocument` splits blocks); regression-tested | done |
+| FUT-01 | — | Cheque | Indian cheque layout (CTS-2010: IFSC, "or Bearer", A/C payee, Indian date boxes). Today only the US-style layout exists; UI says so | Future task — needs physical validation with an Indian bank | — |
+| FUT-02 | — | Invoice | Invoice has no discount field (not a bug: never built). Totals/taxes/decimals tested | Future feature if wanted | — |
 | BUG-019 | S4 | Cheque | MICR line is not E-13B and not magnetic ink — printed cheques are not machine-readable by banks | Open — needs a licensed E-13B font + MICR toner + bank validation; do not advertise MICR | 2h + physical test |
 
 ---
@@ -84,8 +89,15 @@ Severity: **S1 Critical** (security/money, or a hero feature fully broken) · **
 - **Unchanged:** page size 612×264 pt (8.5"×3.667"), every field position, print at 100% scale.
 - **New:** optional `currency` (USD default, CAD, AUD, EUR, GBP, INR). Date order per currency (MM/DD/YYYY for USD/CAD, DD/MM/YYYY otherwise). INR uses Indian grouping (12,34,567.00) and "RUPEES ONLY". ₹ prints as "INR" because the bundled font has no ₹ glyph.
 - **Errors:** unsupported characters (e.g. Telugu/Devanagari), multi-line text, impossible dates, letters in bank numbers, text too long, corrupt signature → `ChequeInputError` → HTTP 400 with a clear message + credit refund.
-- **Not done:** India layout (CTS-2010 format, IFSC, "Bearer", A/C payee lines) — no Indian layout existed before, so none was added. The UI still has no currency picker (API only).
+- **Not done:** India layout (CTS-2010 format, IFSC, "Bearer", A/C payee lines) — no Indian layout existed before, so none was added (FUT-01). *Update: the font switch to Noto (BUG-003 fix) now prints ₹, and the UI got a currency picker.*
 - **Tests:** `frontend/tests/cheque/cheque.test.ts` (34). Each PDF re-opened with pdf-lib and pdf.js (text extracted). `CHEQUE_SAMPLES_DIR=… npx vitest run tests/cheque` regenerates the samples.
+
+### Fix for BUG-003 / 004 / 031–033 (2026-12-22, uncommitted on `fix/lock-credits-security`)
+- **Engine:** `frontend/src/lib/pdf/` — `fonts.ts` (embed Noto), `text.ts` (normalize, printable check, wrap), `format.ts` (currencies, Indian grouping, dates), `document.ts` (page flow, 40-page cap, footers, ToUnicode fix), `engine.ts` (one import). Used by invoice, cheque and templates.
+- **Font:** Noto Sans Regular/Bold from the official notofonts repo, SIL OFL 1.1 (commercial use, embedding and redistribution allowed; no Reserved Font Name, so trimming is allowed). Trimmed with `frontend/scripts/build-fonts.mjs` to Latin/Greek/Cyrillic/currency (~195 KB each, from ~600 KB); PDFs embed only the glyphs used (12–25 KB). Liberation Sans removed.
+- **Cheque:** ₹ now a real glyph. UI has a currency selector and says "US-style cheque layout" with a no-bank/no-MICR disclaimer.
+- **Errors:** unsupported script, field over 20,000 characters, over 40 pages, cell taller than a page, bad numbers/dates → `DocumentInputError` → HTTP 400 + refund.
+- **Tests:** `frontend/tests/documents/` (invoice + templates) and `tests/cheque`. Samples: `docs/samples/{invoices,templates,cheque}/`.
 
 ### BUG-002 — Cheque printing always crashes (S1) — original report
 - **Where:** `frontend/src/lib/tools/cheque.ts:176-177`.

@@ -3,13 +3,14 @@
 import { useRef, useState } from "react";
 import { Download, CheckCircle, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { amountToWords } from "@/lib/tools/cheque-shared";
+import { chequeAmountWords, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque-shared";
 
 const FIN_GRADIENT = "linear-gradient(135deg, #DC2626 0%, #F87171 100%)";
 
 type Phase = "idle" | "generating" | "done" | "error";
 
 interface FormState {
+  currency: ChequeCurrency;
   payee: string;
   amountDollars: string;
   date: string;
@@ -30,15 +31,23 @@ function parseCents(val: string): number {
   return isNaN(n) ? 0 : Math.round(n * 100);
 }
 
-function formatAmount(val: string): string {
-  const n = parseFloat(val.replace(/[^0-9.]/g, ""));
-  if (isNaN(n)) return "";
-  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** "$ 1,234.56" / "₹ 12,34,567.00" — matches the PDF. */
+function formatChequeAmount(cents: number, currency: ChequeCurrency): string {
+  const locale = currency === "INR" ? "en-IN" : "en-US";
+  return `${CHEQUE_CURRENCIES[currency].symbol} ${(cents / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** MM/DD/YYYY for USD/CAD, DD/MM/YYYY for the others — matches the PDF. */
+function formatChequeDate(iso: string, currency: ChequeCurrency): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return CHEQUE_CURRENCIES[currency].dateOrder === "MDY" ? "MM/DD/YYYY" : "DD/MM/YYYY";
+  return CHEQUE_CURRENCIES[currency].dateOrder === "MDY" ? `${m}/${d}/${y}` : `${d}/${m}/${y}`;
 }
 
 export function ChequeTool() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [form, setForm] = useState<FormState>({
+    currency: "USD",
     payee: "",
     amountDollars: "",
     date: today(),
@@ -56,7 +65,7 @@ export function ChequeTool() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
 
-  const set = (field: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (field: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
   const handleSignature = (f: File) => {
@@ -69,7 +78,7 @@ export function ChequeTool() {
 
   const amountCents = parseCents(form.amountDollars);
   const wordsLine = amountCents > 0
-    ? amountToWords(amountCents).toUpperCase() + " DOLLARS"
+    ? chequeAmountWords(amountCents, form.currency)
     : "";
 
   const canSubmit =
@@ -98,6 +107,7 @@ export function ChequeTool() {
         body: JSON.stringify({
           payee: form.payee,
           amountCents,
+          currency: form.currency,
           date: form.date,
           chequeNumber: form.chequeNumber || undefined,
           memo: form.memo || undefined,
@@ -110,8 +120,12 @@ export function ChequeTool() {
         }),
       });
 
-      if (!res.ok) throw new Error((await res.json()).error ?? "Generation failed");
-      const { downloadUrl: url, filename } = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // 400s carry a readable message; schema errors come back as an object
+        throw new Error(typeof data.error === "string" ? data.error : "Please check the form fields and try again");
+      }
+      const { downloadUrl: url, filename } = data;
       setDownloadUrl(url);
       setOutputFilename(filename);
       setPhase("done");
@@ -137,7 +151,7 @@ export function ChequeTool() {
         </div>
         <h2 className="mb-1 text-lg font-bold text-slate-900">Cheque ready!</h2>
         <p className="mb-6 text-sm text-slate-500">
-          Print on cheque paper and sign if you didn't add a digital signature.
+          Print at 100% scale (turn off &ldquo;fit to page&rdquo;) and sign if you didn&apos;t add a digital signature.
         </p>
         <div className="flex items-center justify-center gap-3">
           <a href={downloadUrl} download={outputFilename ?? "cheque.pdf"}>
@@ -167,7 +181,7 @@ export function ChequeTool() {
       <div className="space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           <div className="border-b border-slate-100 bg-slate-50 px-5 py-3">
-            <p className="text-sm font-semibold text-slate-700">Payment details</p>
+            <p className="text-sm font-semibold text-slate-700">Payment details <span className="font-normal text-slate-400">· US-style cheque layout</span></p>
           </div>
           <div className="space-y-4 px-5 py-5">
             <Field label="Pay to the order of *">
@@ -179,13 +193,28 @@ export function ChequeTool() {
               />
             </Field>
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Amount (USD) *">
-                <input
-                  value={form.amountDollars}
-                  onChange={set("amountDollars")}
-                  placeholder="0.00"
-                  className={inputCls}
-                />
+              <Field label={`Amount (${form.currency}) *`}>
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Currency"
+                    value={form.currency}
+                    onChange={set("currency")}
+                    className={`${inputCls} w-[92px] shrink-0 px-2`}
+                  >
+                    {(Object.keys(CHEQUE_CURRENCIES) as ChequeCurrency[]).map((code) => (
+                      <option key={code} value={code} title={CHEQUE_CURRENCIES[code].label}>
+                        {CHEQUE_CURRENCIES[code].symbol} {code}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={form.amountDollars}
+                    onChange={set("amountDollars")}
+                    placeholder="0.00"
+                    inputMode="decimal"
+                    className={inputCls}
+                  />
+                </div>
               </Field>
               <Field label="Date *">
                 <input
@@ -286,8 +315,16 @@ export function ChequeTool() {
         <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Live preview</p>
         <ChequePreview form={form} amountCents={amountCents} wordsLine={wordsLine} signaturePreview={signaturePreview} />
         <p className="mt-2 text-center text-xs text-slate-400">
-          Print on standard cheque paper (8.5" × 3.5")
+          US-style business cheque layout · 8.5&Prime; × 3.667&Prime; · print at 100% scale
         </p>
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+          <p className="font-semibold">Before you print a real cheque</p>
+          <p className="mt-1">
+            This layout has not been validated by any bank. The number line at the bottom is for
+            layout only — it is not printed in magnetic (MICR) ink, so bank machines may not read it.
+            Check with your bank before use. Indian (CTS-2010) cheque layouts are not supported yet.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -307,12 +344,10 @@ function ChequePreview({
   signaturePreview: string | null;
 }) {
   const amountStr = amountCents > 0
-    ? `$ ${(amountCents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`
-    : "$ ______";
+    ? formatChequeAmount(amountCents, form.currency)
+    : `${CHEQUE_CURRENCIES[form.currency].symbol} ______`;
 
-  const dateDisplay = form.date
-    ? form.date.split("-").slice(1).concat(form.date.split("-")[0]).join("/")
-    : "__/__/____";
+  const dateDisplay = formatChequeDate(form.date, form.currency);
 
   return (
     <div className="w-full rounded-xl border border-slate-300 bg-white shadow-md overflow-hidden font-mono text-[11px]">

@@ -13,7 +13,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PDFDocument } from "pdf-lib";
-import { generateChequePdf, amountToWords, ChequeInputError, type ChequeParams } from "@/lib/tools/cheque";
+import { generateChequePdf, amountToWords, type ChequeParams } from "@/lib/tools/cheque";
+import { DocumentInputError } from "@/lib/pdf/engine";
 import { TEMPLATES } from "@/lib/templates/registry";
 import { renderTemplate } from "@/lib/templates/renderer";
 
@@ -90,7 +91,7 @@ describe("cheque PDF — BUG-002 regression", () => {
     ["AUD", "$ 1,234.56", "DOLLARS", "22/12/2026"],
     ["EUR", "€ 1,234.56", "EUROS", "22/12/2026"],
     ["GBP", "£ 1,234.56", "POUNDS", "22/12/2026"],
-    ["INR", "INR 1,234.56", "RUPEES ONLY", "22/12/2026"], // ₹ glyph not in bundled font → ISO code
+    ["INR", "₹ 1,234.56", "RUPEES ONLY", "22/12/2026"],
   ] as const)("currency %s → %s, %s, date %s", async (currency, amount, unit, date) => {
     const r = await render(`03-currency-${currency}`, { ...BASE, currency, amountCents: 123_456 });
     expect(r.text).toContain(amount);
@@ -100,7 +101,7 @@ describe("cheque PDF — BUG-002 regression", () => {
 
   it("uses Indian digit grouping for INR (12,34,567.00)", async () => {
     const r = await render("04-inr-grouping", { ...BASE, currency: "INR", amountCents: 123_456_700 });
-    expect(r.text).toContain("INR 12,34,567.00");
+    expect(r.text).toContain("₹ 12,34,567.00");
   });
 
   it("prints accented and Cyrillic payee names", async () => {
@@ -168,7 +169,7 @@ describe("cheque input errors are clear (route returns 400 and refunds)", () => 
   ];
   it.each(bad)("%s", async (_name, patch, msg) => {
     const err = await generateChequePdf({ ...BASE, ...patch }).then(() => null, (e) => e);
-    expect(err).toBeInstanceOf(ChequeInputError);
+    expect(err).toBeInstanceOf(DocumentInputError); // ChequeInputError or a shared engine error
     expect(err.message).toMatch(msg);
   });
 });

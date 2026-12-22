@@ -105,24 +105,24 @@ Note: the AI tools use **OpenAI** (not Anthropic, despite `ANTHROPIC_API_KEY` be
 | Cheque printing | ✅ | ✅ | Engine + 34 tests | 🟡 **fixed in code 2026-12-22** — renders, samples verified visually; signed-in flow + physical print not yet tested. MICR line is layout only (not E-13B) | — | BUG-002 ✅ | 0.5h test | P0 (hero feature) |
 | Cheque — amount to words | — | ✅ | Engine | 🟢 "$4,820" → "Four Thousand Eight Hundred Twenty and 00/100" | — | — | — | P0 |
 | Invoice generator (USD/EUR/GBP…) | ✅ | ✅ | Engine | 🟢 professional output verified visually | — | — | — | P0 |
-| Invoice in INR (₹) | ✅ | ✅ | Engine | 🔴 crashes on "₹" | — | BUG-003 | 2–3h | P1 (India market) |
+| Invoice in INR (₹) | ✅ | ✅ | Engine | 🟢 fixed in code 2026-12-22 (₹, Indian grouping, DD/MM) | — | BUG-003 | done | needs signed-in test |
 | Saved invoices (list/edit/delete) | ✅ | ✅ | API: 401 ✅ | 🟡 logged-in flow untested | — | — | 1h test | P1 |
 
 ## 7. Templates (10)
 
-Tested by rendering every template with sample values. Proposal, contract, business plan and job description handle multi-line text; the others don't.
+Tested by rendering every template with sample values. *Update 2026-12-22:* all 10 templates now render through the shared engine — multi-line text, long text, ₹/€/£, special characters and empty optional fields tested; samples in `docs/samples/templates/` checked visually.
 
 | Template | Single-line values | Multi-line text (Enter key) | Status | Priority |
 |---|---|---|---|---|
 | Invoice | 🟢 | 🟢 | 🟢 | P1 |
-| Resume (AI-assisted) | 🟢 | 🔴 crash | 🔴 BUG-004 | P1 |
+| Resume (AI-assisted) | 🟢 | 🟢 fixed 2026-12-22 | 🟡 needs signed-in test | P1 |
 | Contract | 🟢 | 🟢 | 🟢 | P2 |
 | Proposal (AI-assisted) | 🟢 | 🟢 | 🟢 | P2 |
-| Salary slip | 🟢 | 🔴 crash | 🔴 BUG-004 | P2 |
-| Daily planner | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
-| Content calendar | 🟢 | 🔴 crash | 🔴 BUG-004 | P3 |
+| Salary slip | 🟢 | 🟢 fixed 2026-12-22 | 🟡 needs signed-in test | P2 |
+| Daily planner | 🟢 | 🟢 fixed 2026-12-22 | 🟡 needs signed-in test | P3 |
+| Content calendar | 🟢 | 🟢 fixed 2026-12-22 | 🟡 needs signed-in test | P3 |
 | Business plan (AI-assisted) | 🟢 | 🟢 | 🟢 | P2 |
-| Cheque | 🟢 (fixed 2026-12-22) | n/a (single-line fields; newlines rejected with a message) | 🟡 needs signed-in test | P1 |
+| Cheque | 🟢 (fixed 2026-12-22; ₹ prints, currency picker in UI, labelled US-style) | n/a (single-line fields; newlines rejected with a message) | 🟡 needs signed-in test | P1 |
 | Job description | 🟢 | 🟢 | 🟢 | P2 |
 
 AI-assist for templates was not tested (needs `OPENAI_API_KEY`). Free-tier watermark on templates (in spec) is **not implemented**.

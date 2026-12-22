@@ -3,7 +3,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { debitCredits, refundCredits } from "@/lib/credits";
-import { generateChequePdf, ChequeInputError, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque";
+import { generateChequePdf, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque";
+import { DocumentInputError } from "@/lib/pdf/engine";
 
 const CREDIT_COST = 1;
 
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     await refundCredits(user.id, CREDIT_COST, "cheque_failed");
-    if (err instanceof ChequeInputError) {
+    if (err instanceof DocumentInputError) {
       // User-fixable problem (unsupported characters, text too long, bad date…)
       return NextResponse.json({ error: err.message }, { status: 400 });
     }

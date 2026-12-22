@@ -1,20 +1,16 @@
 import "server-only";
-import { PDFDocument, StandardFonts, rgb, grayscale, type PDFPage, type PDFFont, type Color } from "pdf-lib";
-import { amountToWords } from "@/lib/tools/cheque-shared";
-import { embedUnicodeFonts, unsupportedChars, fitFontSize, wrapText } from "@/lib/pdf/fonts";
+import { StandardFonts, rgb, grayscale, type PDFPage, type PDFFont, type Color } from "pdf-lib";
+import { amountToWords, chequeAmountWords, CHEQUE_CURRENCIES, type ChequeCurrency } from "@/lib/tools/cheque-shared";
+import {
+  createDocument, saveDocument, DocumentInputError, assertPrintable, unsupportedChars,
+  fitFontSize, wrapLines, formatDate, formatNumber,
+} from "@/lib/pdf/engine";
 
 // Single source of truth for amount-in-words (also used by the browser preview).
 export { amountToWords };
 
-export const CHEQUE_CURRENCIES = {
-  USD: { symbol: "$", unit: "Dollars", dateOrder: "MDY" },
-  CAD: { symbol: "$", unit: "Dollars", dateOrder: "MDY" },
-  AUD: { symbol: "$", unit: "Dollars", dateOrder: "DMY" },
-  EUR: { symbol: "€", unit: "Euros", dateOrder: "DMY" },
-  GBP: { symbol: "£", unit: "Pounds", dateOrder: "DMY" },
-  INR: { symbol: "₹", unit: "Rupees", dateOrder: "DMY" },
-} as const;
-export type ChequeCurrency = keyof typeof CHEQUE_CURRENCIES;
+export { CHEQUE_CURRENCIES };
+export type { ChequeCurrency };
 
 export interface ChequeParams {
   payee: string;
@@ -32,7 +28,7 @@ export interface ChequeParams {
 }
 
 /** Bad user input — the route turns this into a 400 with the message (and refunds credits). */
-export class ChequeInputError extends Error {
+export class ChequeInputError extends DocumentInputError {
   constructor(message: string) {
     super(message);
     this.name = "ChequeInputError";
@@ -59,16 +55,13 @@ export async function generateChequePdf(params: ChequeParams): Promise<ArrayBuff
   }
   const dateValue = formatDate(params.date, cur.dateOrder);
 
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`Cheque — ${payee}`);
-  pdfDoc.setProducer("UpdatePDF");
-  pdfDoc.setCreator("UpdatePDF");
+  const { doc: pdfDoc, fonts } = await createDocument(`Cheque — ${payee}`);
+  const { regular, bold } = fonts;
 
   const W = 612;
   const H = 264;
   const page = pdfDoc.addPage([W, H]);
 
-  const { regular, bold } = await embedUnicodeFonts(pdfDoc);
   const mono = await pdfDoc.embedFont(StandardFonts.Courier); // digits only
 
   // Reject text the font can't draw, with a message the user can act on.
@@ -79,9 +72,10 @@ export async function generateChequePdf(params: ChequeParams): Promise<ArrayBuff
   for (const [label, value] of fields) {
     if (!value) continue;
     if (/[\r\n\t]/.test(value)) throw new ChequeInputError(`${label} must be a single line`);
-    const missing = unsupportedChars(bold, value);
-    if (missing.length) {
-      throw new ChequeInputError(`${label} contains characters that can't be printed yet: ${missing.join(" ")}`);
+    try {
+      assertPrintable(bold, value, label);
+    } catch (e) {
+      throw new ChequeInputError((e as Error).message);
     }
   }
   for (const [label, value] of [["Routing number", params.routingNumber], ["Account number", params.accountNumber]] as const) {
@@ -131,9 +125,7 @@ export async function generateChequePdf(params: ChequeParams): Promise<ArrayBuff
   page.drawLine({ start: { x: MARGIN, y: PAY_Y - 16 }, end: { x: W - 110, y: PAY_Y - 16 }, thickness: 0.5, color: LIGHT });
 
   // ── Amount box ────────────────────────────────────────────
-  const amountNumber = (params.amountCents / 100).toLocaleString(currency === "INR" ? "en-IN" : "en-US", {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
-  });
+  const amountNumber = formatNumber(params.amountCents, currency);
   const amountStr = `${symbol} ${amountNumber}`;
   page.drawRectangle({ x: W - 105, y: PAY_Y - 20, width: 87, height: 22, borderColor: BLUE, borderWidth: 1 });
   drawFitted(page, amountStr, bold, W - 101, PAY_Y - 13, 79, 11, 6, INK, "Amount");
@@ -141,14 +133,14 @@ export async function generateChequePdf(params: ChequeParams): Promise<ArrayBuff
   // ── Amount in words — never truncated: shrink, then wrap to 2 lines, else reject ──
   const WORDS_Y = PAY_Y - 34;
   const WORDS_W = W - MARGIN * 2;
-  // "…ONLY" is the Indian convention; US/other wording is unchanged.
-  const amountWords = `${amountToWords(params.amountCents)} ${cur.unit}${currency === "INR" ? " only" : ""}`.toUpperCase();
+  const amountWords = chequeAmountWords(params.amountCents, currency);
   const oneLine = fitFontSize(bold, amountWords, WORDS_W, 9, 7.5);
   if (oneLine) {
     page.drawText(amountWords, { x: MARGIN, y: WORDS_Y, size: oneLine, font: bold, color: INK });
     page.drawLine({ start: { x: MARGIN, y: WORDS_Y - 4 }, end: { x: W - MARGIN, y: WORDS_Y - 4 }, thickness: 0.5, color: LIGHT });
   } else {
-    const lines = wrapText(bold, amountWords, 8, WORDS_W, 2);
+    const wrapped = wrapLines(bold, amountWords, 8, WORDS_W);
+    const lines = wrapped.length <= 2 ? wrapped : null;
     if (!lines) throw new ChequeInputError("Amount in words is too long to print");
     lines.forEach((line, i) => {
       const y = WORDS_Y + 4 - i * 12;
@@ -204,8 +196,7 @@ export async function generateChequePdf(params: ChequeParams): Promise<ArrayBuff
     { text: digits(params.chequeNumber, "1").padStart(4, "0") },
   ]);
 
-  const bytes = await pdfDoc.save();
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  return saveDocument(pdfDoc);
 }
 
 // ── helpers ────────────────────────────────────────────────────
@@ -247,13 +238,3 @@ function drawMicrLine(page: PDFPage, font: PDFFont, x: number, y: number, size: 
   }
 }
 
-function formatDate(isoDate: string, order: "MDY" | "DMY"): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate ?? "");
-  if (!m) throw new ChequeInputError("Date must be in YYYY-MM-DD format");
-  const [, y, mo, d] = m;
-  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
-  if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== Number(mo) - 1 || dt.getUTCDate() !== Number(d)) {
-    throw new ChequeInputError("Date is not a valid calendar date");
-  }
-  return order === "MDY" ? `${mo}/${d}/${y}` : `${d}/${mo}/${y}`;
-}

@@ -23,7 +23,10 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 
 ## Gate 2 — Core tools work end-to-end
 - ✅ BUG-002 cheque fixed in code (2026-12-22) — founder to print one sample at 100% scale on plain paper and check alignment
-- ⬜ Fix BUG-005/006/007/008 PDF.co tools, BUG-003 (invoice ₹ — needs Noto font) / BUG-004 templates
+- ✅ BUG-003 (₹ / Unicode) and BUG-004 (templates) fixed in code (2026-12-22) — founder to generate one INR invoice and one resume while signed in
+- ⬜ Fix BUG-005/006/007/008 PDF.co tools
+- ⬜ BUG-032: move page-numbers / translate / voice-to-doc / watermark to the new font engine
+- 🔒 Do not advertise Hindi/Telugu document support (BUG-031) or Indian cheque layouts (FUT-01)
 - 🔒 Cheque marketing copy: do **not** claim bank compatibility or MICR compliance (MICR line is layout only, no magnetic ink)
 - ⬜ Confirm/fix BUG-009 (text extraction)
 - 🔒 Founder runs the **manual test script** below while signed in

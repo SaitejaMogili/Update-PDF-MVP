@@ -59,6 +59,21 @@ Fix BUG-001/012 (database security) — smallest change, biggest risk.
 
 ---
 
+## 2026-12-22 — Day 1 (cont.): Unicode font engine, INR invoices, templates, cheque UI
+### Objective
+Fix BUG-003 (₹ crashes) and BUG-004 (multi-line template crashes) with one reusable PDF engine; add the cheque currency picker.
+### Done
+- Downloaded Noto Sans from the official notofonts repo; checked OFL 1.1; trimmed with HarfBuzz (`scripts/build-fonts.mjs`); license bundled.
+- Tested Hindi/Telugu shaping with official Noto Indic fonts: **fails** (crash, then wrong rendering) → rejected with a clear message, logged BUG-031.
+- New `lib/pdf/` engine; invoice, cheque and all 10 templates moved onto it. Found and fixed BUG-033 (pdf-lib ToUnicode >100 glyphs).
+- Cheque UI: currency selector, "US-style" label, bank/MICR disclaimer.
+- Samples: `docs/samples/invoices/` (13), `docs/samples/templates/` (19), `docs/samples/cheque/` (15, regenerated).
+### Checks
+- vitest 164/164 · tsc clean · build OK (fonts traced into all 4 PDF routes) · lint 6 errors / 5 warnings, all pre-existing (BUG-026).
+### Not done / notes
+- Not tested signed in (UI, real routes). Branch was already pushed earlier for the PR; this work is **uncommitted** and not pushed.
+- Next: BUG-032, then PDF.co tools (BUG-005–008).
+
 ## Template for each session
 
 ```

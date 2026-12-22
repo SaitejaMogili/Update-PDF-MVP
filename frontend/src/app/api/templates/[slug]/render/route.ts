@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { debitCredits, refundCredits } from "@/lib/credits";
 import { getTemplate } from "@/lib/templates/registry";
 import { renderTemplate } from "@/lib/templates/renderer";
-import { ChequeInputError } from "@/lib/tools/cheque";
+import { DocumentInputError } from "@/lib/pdf/engine";
 
 const bodySchema = z.object({
   values: z.record(z.string(), z.unknown()),
@@ -127,7 +127,7 @@ export async function POST(
     });
   } catch (err) {
     await refundCredits(user.id, template.credits, `template-${slug}-failed`);
-    if (err instanceof ChequeInputError) {
+    if (err instanceof DocumentInputError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
     console.error(`[template-${slug}]`, err);

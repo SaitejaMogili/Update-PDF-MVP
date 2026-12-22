@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { debitCredits, refundCredits } from "@/lib/credits";
 import { generateInvoicePdf } from "@/lib/tools/invoice";
+import { DocumentInputError } from "@/lib/pdf/engine";
 
 const CREDIT_COST = 1;
 
@@ -139,6 +140,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "done", downloadUrl: signed?.signedUrl ?? null, filename });
   } catch (err) {
     await refundCredits(user.id, CREDIT_COST, "invoice_failed");
+    if (err instanceof DocumentInputError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error("[invoice]", err);
     return NextResponse.json({ error: "Invoice generation failed" }, { status: 500 });
   }
