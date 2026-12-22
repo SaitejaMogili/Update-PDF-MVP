@@ -116,3 +116,56 @@ Clean up the snapshot schema once stable: `drop schema backup_20261222 cascade;`
 | Signup trigger still creates profiles | Behaviour under real concurrent connections (logic covered; true parallelism not possible in PGlite) |
 
 Run the tests any time: `cd frontend; npm test`.
+
+---
+
+# Migration 0012 — job state machine + credit reconciliation (BUG-039)
+
+**Not applied.** Apply only with founder approval, after 0009, 0010 and 0011.
+
+## What it changes
+- `tool_jobs`: new columns `heartbeat_at`, `expires_at`, `refunded_at`, `failure_code`, `updated_at`; a status check (`queued|processing|done|failed`, NOT VALID so old rows are left alone); a trigger that allows only queued→processing|failed and processing→done|failed, never clears `refunded_at`, and never changes `credits_charged`/`user_id`.
+- New service-role-only functions: `start_tool_job`, `complete_tool_job`, `fail_tool_job`, `reconcile_expired_tool_jobs`, `heartbeat_tool_job`.
+- `credit_ledger`: unique partial indexes — one `job_charge:*` and one `job_refund:*` row per job id.
+- Users can no longer INSERT/UPDATE `tool_jobs` (reads unchanged). The app writes jobs only with the service role.
+
+## Pre-checks (read-only)
+```sql
+-- Any status values outside the new set? (fine — NOT VALID — but good to know)
+select status, count(*) from public.tool_jobs group by 1;
+-- No existing ledger rows use the new reasons (must be 0, or the unique indexes fail)
+select count(*) from public.credit_ledger where reason like 'job_charge:%' or reason like 'job_refund:%';
+-- Jobs stuck from before (old code never refunded these — review by hand, see below)
+select id, tool_slug, credits_charged, started_at from public.tool_jobs
+where status in ('queued','processing') and started_at < now() - interval '15 minutes';
+```
+
+## Apply
+1. Backup (section 1 above).
+2. SQL Editor → paste `supabase/migrations/0012_job_credit_reconciliation.sql` → Run (or `supabase db push` via `supabase link`; never `--db-url` with a password).
+3. Deploy the matching app code in the same window — after 0012, the old app code still works (it uses the service role and the old functions), but only the new code gets the protection.
+4. Set `CRON_SECRET` in Vercel (32+ random characters). Optional: `JOB_EXPIRY_GRACE_SECONDS` (default 60).
+5. Schedule: run `supabase/scripts/schedule_reconcile_jobs.sql` (pg_cron, every 5 min). `frontend/vercel.json` adds a daily Vercel Cron as backup.
+
+## Verify
+```sql
+select proname from pg_proc where proname like '%tool_job%';                     -- 5 functions + trigger fn
+select has_function_privilege('authenticated', 'public.fail_tool_job(uuid,text,text)', 'execute');  -- false
+select public.reconcile_expired_tool_jobs(1);                                   -- {"ok": true, "refunded": 0, ...}
+```
+Then run one cheap tool (e.g. PDF→Text) and check: `select status, expires_at, refunded_at from tool_jobs order by created_at desc limit 1;` → `done`, expiry set, not refunded; ledger row reason `job_charge:pdf-to-text` with `reference_id` = job id.
+
+## Stuck jobs from before 0012
+Old-style jobs have no `expires_at`, so reconciliation ignores them (their routes refunded in app code). If the pre-check found stuck ones, compare with the ledger (a refund row with that `reference_id`?) and, if unrefunded, refund by hand with `refund_credits(user, amount, 'manual_refund:<tool>', job_id)` after review.
+
+## If the scheduler stops
+Nothing is lost: expired jobs stay `processing` with the charge held. They are refunded (a) as soon as the user polls the job, or (b) on the next successful run of any scheduler — there is no time limit, each run clears up to 500 (pg_cron) or 1,000 (endpoint) and the next run continues. Monitor:
+```sql
+select count(*) from public.tool_jobs where status in ('queued','processing') and expires_at < now() - interval '15 minutes';  -- should be 0
+```
+
+## Rollback (emergency)
+Follow the steps at the top of `supabase/rollbacks/0012_job_credit_reconciliation.down.sql` (deploy old app code, refund in-flight jobs, unschedule cron), then run it. Ledger rows are kept. Tested: `frontend/tests/db/job-reconciliation-rollback.test.ts` (rollback, then re-apply).
+
+## Tested (isolated PGlite, no live database)
+`frontend/tests/db/job-reconciliation.test.ts` — 41 tests on the real SQL: compatibility with 0009/0010/0011, permissions, atomic start, transaction failures, exactly-once refund, unique indexes, concurrent complete/fail/reconcile, expiry, late results, backlog recovery. Not covered: pg_cron itself (not available in PGlite) and true multi-connection parallelism.

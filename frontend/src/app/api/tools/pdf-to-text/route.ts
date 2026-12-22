@@ -32,6 +32,7 @@ export async function POST(request: Request) {
   if (file instanceof NextResponse) return file;
 
   return runFileTool({
+    maxDurationSeconds: maxDuration,
     service, userId: user.id, tool: TOOL, cost: CREDIT_COST, inputFileIds: [file.id], params: { format: body.format },
     failureMessage: "Text extraction failed. You have not been charged.",
     process: async () => pdfToText(await downloadUpload(service, file.storage_path), file.filename, body.format),

@@ -98,6 +98,15 @@ Restore Compress, PDF→Word, Fill Form, Edit, PDF→JPG/PNG, PDF→Text; make p
 ### Checks
 - See the commit for this milestone: full suite, tsc, build.
 
+## 2026-12-22 — Day 1 (cont.): Stage 1 credit reconciliation (BUG-039)
+### Done
+- Migration 0012 (new, not applied): job state machine (queued → processing → done/failed, enforced by trigger), lifecycle columns (heartbeat_at, expires_at, refunded_at, failure_code, updated_at), `start_tool_job` (job + charge in one transaction), `complete_tool_job` (refuses after refund or expiry), `fail_tool_job` (refund once, row lock), `reconcile_expired_tool_jobs` (SKIP LOCKED, batched), `heartbeat_tool_job`; unique ledger indexes (one charge / one refund per job); users lose direct write access to tool_jobs. Rollback + re-apply tested.
+- Runner uses the lifecycle; expiry = route maxDuration + 60 s (`JOB_EXPIRY_GRACE_SECONDS`). A late result after expiry/refund is deleted, not delivered.
+- Recovery: reconcile when the user polls the job; `/api/internal/reconcile-jobs` (CRON_SECRET, fails closed) with a daily Vercel Cron; optional pg_cron every 5 min (script, not applied).
+- OCR + Protect moved onto the runner (BUG-038). No paid API calls.
+### Checks
+- 308 tests pass (241 kept; 2 runner cases adapted to the new lifecycle; 67 new incl. 42 real-SQL), 14 real-PDF.co skipped. tsc clean; lint unchanged (4 errors / 5 warnings, old pages); build passes.
+
 ## Template for each session
 
 ```

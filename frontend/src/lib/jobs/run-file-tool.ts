@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { rpcLifecycle, type JobLifecycle, type RpcClientLike } from "@/lib/jobs/lifecycle";
+import { jobTtlSeconds } from "@/lib/jobs/config";
 import { ToolError } from "@/lib/tools/errors";
 import type { ToolOutput } from "@/lib/tools/output";
 import { DocumentInputError } from "@/lib/pdf/text";
@@ -9,17 +10,10 @@ import { DocumentInputError } from "@/lib/pdf/text";
 const OUTPUT_TTL_MS = 60 * 60 * 1000;
 
 /** The subset of the Supabase service client this module uses (keeps tests simple). */
-export interface ServiceClientLike {
+export interface ServiceClientLike extends Partial<RpcClientLike> {
   from(table: string): any; // eslint-disable-line @typescript-eslint/no-explicit-any
   storage: { from(bucket: string): any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-
-export interface CreditFns {
-  debit: (userId: string, amount: number, reason: string, referenceId?: string) => Promise<{ ok: boolean; error?: string }>;
-  refund: (userId: string, amount: number, reason: string, referenceId?: string) => Promise<boolean | void>;
-}
-
-const defaultCredits: CreditFns = { debit: debitCredits, refund: refundCredits };
 
 export interface UserFile {
   id: string;
@@ -99,68 +93,67 @@ export interface RunFileToolOptions {
   tool: string;
   cost: number;
   inputFileIds: string[];
+  /** Stored on the job row. Never put secrets (passwords) or document text here. */
   params?: Record<string, unknown>;
   /** Message for unexpected errors. */
   failureMessage: string;
-  /** Does the work. Called once, after credits are debited and the job row exists. */
+  /** Does the work. Called once, after the job exists and credits are reserved. */
   process: (jobId: string) => Promise<ToolOutput>;
-  credits?: CreditFns;
+  /** The route's maxDuration; sets when an abandoned job may be refunded. Default 300. */
+  maxDurationSeconds?: number;
+  /** Defaults to the database functions from migration 0012 via service.rpc. */
+  lifecycle?: JobLifecycle;
 }
 
+export const EXPIRED_MESSAGE = "This job took too long and was cancelled. Your credits have been refunded.";
+export const PENDING_REFUND_MESSAGE = "Something went wrong. If your credits were charged they will be refunded automatically within a few minutes.";
+
 /**
- * Debit → create job → process → store output → mark done.
- * On any failure after the debit, credits are refunded exactly once and the job is marked failed.
+ * start_tool_job (job + charge, atomic) → process → store output → complete_tool_job.
+ *
+ * Money rules (BUG-039, BUG-035):
+ *  - The charge and the job row are created in one database transaction.
+ *  - Any failure calls fail_tool_job, which refunds at most once (enforced in SQL).
+ *  - If this request is killed mid-way, the job expires and reconciliation refunds it.
+ *  - A job refunded meanwhile cannot be completed: its output is deleted and the
+ *    user is told the credits were refunded (no free output after a refund).
  */
 export async function runFileTool(opts: RunFileToolOptions): Promise<NextResponse> {
   const { service, userId, tool, cost } = opts;
-  const credits = opts.credits ?? defaultCredits;
+  const lifecycle = opts.lifecycle ?? rpcLifecycle(service as RpcClientLike);
 
-  const debit = await credits.debit(userId, cost, tool, undefined);
-  if (!debit.ok) {
-    return NextResponse.json({ error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" }, { status: 402 });
+  const started = await lifecycle.start({
+    userId,
+    tool,
+    cost,
+    inputFileIds: opts.inputFileIds,
+    params: opts.params ?? null,
+    ttlSeconds: jobTtlSeconds(opts.maxDurationSeconds),
+  });
+  if (!started.ok) {
+    if (started.error === "insufficient_credits") return NextResponse.json({ error: "Insufficient credits" }, { status: 402 });
+    logToolFailure(tool, null, new Error(started.error), { stage: "start" });
+    // start_tool_job is one transaction: on error nothing was charged (or, if the reply was
+    // lost after commit, the job never runs and reconciliation refunds it).
+    return NextResponse.json({ error: "We couldn't start this job. You have not been charged." }, { status: 503 });
   }
+  const jobId = started.jobId;
 
-  let refunded = false;
-  const refundOnce = async (reason: string, jobId?: string) => {
-    if (refunded) return;
-    refunded = true;
-    try {
-      const ok = await credits.refund(userId, cost, reason, jobId);
-      if (ok === false) logToolFailure(tool, jobId ?? null, new Error("refund_failed"), { stage: "refund" });
-    } catch (err) {
-      logToolFailure(tool, jobId ?? null, err, { stage: "refund" });
-    }
-  };
-
-  const { data: job, error: jobError } = await service
-    .from("tool_jobs")
-    .insert({
-      user_id: userId,
-      tool_slug: tool,
-      input_file_ids: opts.inputFileIds,
-      params: opts.params ?? null,
-      status: "processing",
-      credits_charged: cost,
-      started_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (jobError || !job) {
-    await refundOnce(`${tool}_job_create_failed`);
-    return NextResponse.json({ error: "Failed to create job" }, { status: 500 });
-  }
-  const jobId = (job as { id: string }).id;
+  let outputPath: string | null = null;
+  let outputFileId: string | null = null;
 
   try {
     const output = await opts.process(jobId);
     if (!output.bytes?.length) throw new ToolError("empty_output", opts.failureMessage, 502);
 
-    const outputPath = `${userId}/${jobId}.${output.extension}`;
+    outputPath = `${userId}/${jobId}.${output.extension}`;
     const { error: uploadError } = await service.storage
       .from("outputs")
       .upload(outputPath, output.bytes, { contentType: output.mimeType, upsert: false });
-    if (uploadError) throw new ToolError("output_upload_failed", opts.failureMessage, 500);
+    if (uploadError) {
+      outputPath = null;
+      throw new ToolError("output_upload_failed", opts.failureMessage, 500);
+    }
 
     const { data: outputFile, error: fileError } = await service
       .from("files")
@@ -175,23 +168,49 @@ export async function runFileTool(opts: RunFileToolOptions): Promise<NextRespons
       .select("id")
       .single();
     if (fileError || !outputFile) throw new ToolError("output_record_failed", opts.failureMessage, 500);
-
-    await service
-      .from("tool_jobs")
-      .update({ status: "done", output_file_id: (outputFile as { id: string }).id, completed_at: new Date().toISOString() })
-      .eq("id", jobId);
-
-    return NextResponse.json({ jobId, status: "done" }, { status: 202 });
+    outputFileId = (outputFile as { id: string }).id;
   } catch (err) {
     const pub = publicError(err, opts.failureMessage);
-    await refundOnce(`${tool}_failed`, jobId);
-    await service
-      .from("tool_jobs")
-      // error_message holds our own user-facing text only — never raw provider text or URLs.
-      .update({ status: "failed", error_message: pub.message, completed_at: new Date().toISOString() })
-      .eq("id", jobId);
     logToolFailure(tool, jobId, err);
+    await discardOutput(service, outputPath, outputFileId);
+    const failed = await lifecycle.fail(jobId, pub.code, pub.message);
+    if (!failed.ok) {
+      // Database unreachable: the job stays "processing" and is refunded on expiry.
+      logToolFailure(tool, jobId, new Error(failed.error), { stage: "fail" });
+      return NextResponse.json({ error: PENDING_REFUND_MESSAGE, jobId }, { status: 503 });
+    }
     return NextResponse.json({ error: pub.message, jobId }, { status: pub.status });
+  }
+
+  const done = await lifecycle.complete(jobId, outputFileId as string);
+  if (done.ok) return NextResponse.json({ jobId, status: "done" }, { status: 202 });
+
+  if (done.error === "not_processing" || done.error === "expired") {
+    // Late result: the job is past its deadline (and may already be refunded). Don't deliver it;
+    // make sure the refund happened (fail_tool_job is a no-op if it already did).
+    await discardOutput(service, outputPath, outputFileId);
+    if (done.error === "expired") await lifecycle.fail(jobId, "expired", EXPIRED_MESSAGE);
+    logToolFailure(tool, jobId, new Error("late_completion"), { stage: "complete" });
+    return NextResponse.json({ error: EXPIRED_MESSAGE, jobId }, { status: 409 });
+  }
+
+  // Unknown outcome (database error). If the job is still processing, fail + refund it now;
+  // if completion actually committed, fail_tool_job reports "done" and we deliver.
+  const failed = await lifecycle.fail(jobId, "complete_failed", opts.failureMessage);
+  if (failed.ok && failed.status === "done") return NextResponse.json({ jobId, status: "done" }, { status: 202 });
+  await discardOutput(service, outputPath, outputFileId);
+  logToolFailure(tool, jobId, new Error(done.error), { stage: "complete" });
+  if (!failed.ok) return NextResponse.json({ error: PENDING_REFUND_MESSAGE, jobId }, { status: 503 });
+  return NextResponse.json({ error: opts.failureMessage, jobId }, { status: 500 });
+}
+
+/** Best effort: remove an output that must not be delivered. Its 1-hour expiry is the backstop. */
+async function discardOutput(service: ServiceClientLike, path: string | null, fileId: string | null): Promise<void> {
+  try {
+    if (fileId) await service.from("files").delete().eq("id", fileId);
+    if (path) await service.storage.from("outputs").remove([path]);
+  } catch {
+    /* swallow: cleanup must never change the response */
   }
 }
 

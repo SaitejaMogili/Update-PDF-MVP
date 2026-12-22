@@ -401,28 +401,26 @@ export async function pdfCoEditAdd(
   return { bytes, result };
 }
 
-// ── Older wrappers used by OCR / Protect (return the result URL) ─────────────
+// ── OCR / Protect (moved onto the shared runner 2026-12-22; same endpoints and options) ──
 
-async function resultUrl(path: string, body: Record<string, unknown>): Promise<string> {
-  const result = await runPdfCoJob(path, body);
-  if (!result.url) throw new PdfCoError("bad_response");
-  return result.url;
+/** POST /v1/pdf/makesearchable — OCR a scanned PDF into a searchable PDF (100 PDF.co credits). */
+export async function pdfCoOcr(fileUrl: string, language = "eng"): Promise<{ bytes: Uint8Array; result: PdfCoResult }> {
+  const result = await runPdfCoJob("/v1/pdf/makesearchable", { url: fileUrl, lang: language, name: "searchable.pdf" });
+  const [bytes] = await downloadPdfCoOutputs(result, "pdf");
+  return { bytes, result };
 }
 
-/** Run OCR on a scanned PDF to make it searchable. Returns a URL to the searchable PDF. */
-export async function pdfCoOcr(fileUrl: string, language = "eng"): Promise<string> {
-  return resultUrl("/v1/pdf/makesearchable", { url: fileUrl, lang: language });
-}
-
-/** Password-protect a PDF. Returns a URL to the protected PDF. */
-export async function pdfCoProtect(fileUrl: string, password: string): Promise<string> {
-  return resultUrl("/v1/pdf/security/add", {
+/** POST /v1/pdf/security/add — password-protect a PDF (printing allowed; copying/editing blocked). */
+export async function pdfCoProtect(fileUrl: string, password: string): Promise<{ bytes: Uint8Array; result: PdfCoResult }> {
+  const result = await runPdfCoJob("/v1/pdf/security/add", {
     url: fileUrl,
     ownerPassword: password,
     userPassword: password,
-    // Allow printing and reading; block editing and copying
     allowPrinting: true,
     allowCopying: false,
     allowModifying: false,
+    name: "protected.pdf",
   });
+  const [bytes] = await downloadPdfCoOutputs(result, "pdf");
+  return { bytes, result };
 }

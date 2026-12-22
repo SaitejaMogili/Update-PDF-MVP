@@ -46,6 +46,7 @@ export async function POST(request: Request) {
   }
 
   return runFileTool({
+    maxDurationSeconds: maxDuration,
     service, userId: user.id, tool: TOOL, cost: CREDIT_COST, inputFileIds: [file.id],
     failureMessage: "Filling the form failed. You have not been charged.",
     process: async () => fillPdfForm(await signUpload(service, file.storage_path), file.filename, body.fields, available),

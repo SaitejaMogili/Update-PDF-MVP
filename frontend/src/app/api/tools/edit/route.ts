@@ -70,6 +70,7 @@ export async function POST(request: Request) {
   }
 
   return runFileTool({
+    maxDurationSeconds: maxDuration,
     service, userId: user.id, tool: TOOL, cost: CREDIT_COST, inputFileIds: [file.id],
     failureMessage: "Editing the PDF failed. You have not been charged.",
     process: async () => {

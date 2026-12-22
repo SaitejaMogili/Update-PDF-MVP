@@ -819,6 +819,11 @@ export type Database = {
           completed_at: string | null
           created_at: string | null
           credits_charged: number | null
+          expires_at: string | null
+          failure_code: string | null
+          heartbeat_at: string | null
+          refunded_at: string | null
+          updated_at: string | null
           error_message: string | null
           id: string
           input_file_ids: string[] | null
@@ -834,6 +839,11 @@ export type Database = {
           completed_at?: string | null
           created_at?: string | null
           credits_charged?: number | null
+          expires_at?: string | null
+          failure_code?: string | null
+          heartbeat_at?: string | null
+          refunded_at?: string | null
+          updated_at?: string | null
           error_message?: string | null
           id?: string
           input_file_ids?: string[] | null
@@ -849,6 +859,11 @@ export type Database = {
           completed_at?: string | null
           created_at?: string | null
           credits_charged?: number | null
+          expires_at?: string | null
+          failure_code?: string | null
+          heartbeat_at?: string | null
+          refunded_at?: string | null
+          updated_at?: string | null
           error_message?: string | null
           id?: string
           input_file_ids?: string[] | null
@@ -881,6 +896,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      complete_tool_job: {
+        Args: { p_job_id: string; p_output_file_id: string }
+        Returns: Json
+      }
+      fail_tool_job: {
+        Args: { p_code: string; p_job_id: string; p_message?: string | null }
+        Returns: Json
+      }
+      heartbeat_tool_job: {
+        Args: { p_extend_seconds?: number; p_job_id: string; p_max_lifetime_seconds?: number }
+        Returns: Json
+      }
+      reconcile_expired_tool_jobs: {
+        Args: { p_job_id?: string | null; p_limit?: number }
+        Returns: Json
+      }
+      start_tool_job: {
+        Args: {
+          p_cost: number
+          p_input_file_ids?: string[] | null
+          p_params?: Json | null
+          p_tool: string
+          p_ttl_seconds?: number
+          p_user_id: string
+        }
+        Returns: Json
+      }
       debit_credits: {
         Args: {
           p_amount: number

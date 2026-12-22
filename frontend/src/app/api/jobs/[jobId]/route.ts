@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { rpcLifecycle } from "@/lib/jobs/lifecycle";
+import { reconcileIfExpired } from "@/lib/jobs/reconcile";
 
 export async function GET(
   _request: Request,
@@ -15,7 +17,7 @@ export async function GET(
 
   const { data: job, error } = await service
     .from("tool_jobs")
-    .select("id, status, error_message, output_file_id, files(storage_path, size_bytes, filename, mime_type)")
+    .select("id, status, error_message, expires_at, output_file_id, files(storage_path, size_bytes, filename, mime_type)")
     .eq("id", jobId)
     .eq("user_id", user.id)
     .single();
@@ -23,6 +25,9 @@ export async function GET(
   if (error || !job) {
     return NextResponse.json({ error: "Job not found" }, { status: 404 });
   }
+
+  // Abandoned job (server killed after charging)? Refund it now — BUG-039.
+  const current = await reconcileIfExpired(job, rpcLifecycle(service));
 
   let downloadUrl: string | null = null;
   let outputSizeBytes: number | null = null;
@@ -45,8 +50,8 @@ export async function GET(
 
   return NextResponse.json({
     jobId: job.id,
-    status: job.status,
-    error: job.error_message ?? null,
+    status: current.status,
+    error: current.error,
     downloadUrl,
     outputSizeBytes,
     filename,

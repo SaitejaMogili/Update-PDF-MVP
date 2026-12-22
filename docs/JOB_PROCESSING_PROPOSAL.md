@@ -1,6 +1,6 @@
 # Proposal: durable job processing and credit reconciliation (2026-12-22)
 
-**Status:** proposal only — nothing here is implemented. No pricing or allowance change.
+**Status:** Stage 1 **implemented in code 2026-12-22** (branch `fix/pdf-tools-reliability`, migration 0012 **not applied**). Stage 2 still a proposal. No pricing or allowance change.
 
 ## The problem
 
@@ -59,3 +59,38 @@ Do **Stage 1 now** (it protects money regardless of where processing runs), and 
 ## Not decided here
 
 Pricing per tool (BUG-034), which queue (BullMQ vs Vercel Queues), and the Vercel plan.
+
+---
+
+## Stage 1 — as built (2026-12-22)
+
+**Database (migration 0012):** `start_tool_job` locks the profile, charges via `debit_credits` (ledger reason `job_charge:<tool>`, reference = job id) and inserts the job in the same transaction. `complete_tool_job` only succeeds while the job is `processing`, unrefunded, before `expires_at`, with an output file owned by the same user. `fail_tool_job` row-locks the job, marks it failed and refunds once (`job_refund:<tool>`). `reconcile_expired_tool_jobs` fails + refunds expired jobs with `FOR UPDATE SKIP LOCKED`. Unique indexes make a second charge or refund per job impossible. A trigger enforces the state machine.
+
+**State machine:** `queued → processing | failed`, `processing → done | failed`; `done` and `failed` are final. Today jobs are created directly as `processing` (work starts in the same request); `queued` is ready for Stage 2.
+
+**Expiry:** `expires_at = start + maxDuration + grace` (300 + 60 = 360 s for PDF.co tools, 180 s for PDF→Text). Vercel cannot run the request longer than maxDuration, so a job past its expiry is certainly abandoned — no early refunds. Grace is `JOB_EXPIRY_GRACE_SECONDS` (30–3600). `heartbeat_tool_job` can extend a deadline up to a hard cap for future long-running workers.
+
+**Late results:** if processing finishes after expiry or after a refund, the output file is deleted and the user gets "took too long … credits refunded" (409). Users never get both the output and the refund.
+
+**Recovery triggers (in order of speed):**
+1. The request itself refunds on any error it can catch.
+2. Reconcile-on-read: `GET /api/jobs/{id}` refunds an expired job the moment the user polls it.
+3. Scheduler → `reconcile_expired_tool_jobs`.
+
+### Scheduling — choice
+| Option | Plan limits (official docs, 2026-12-22) | Cost | Notes |
+|---|---|---|---|
+| **Supabase Cron (pg_cron)** | Standard cron down to every minute (sub-minute supported); guidance ≤ 8 concurrent jobs, < 10 min each. Free-plan availability not stated in the docs pages read — confirm in the dashboard | $0 | Runs inside Postgres: no HTTP, no secret, no cold start. Free projects can be paused after inactivity, but then no requests run either |
+| Vercel Cron | Hobby: **once per day**, within the hour; Pro: every minute | $0 (counts as function usage) | Needs `CRON_SECRET`; endpoint fails closed |
+| Reconcile-on-read | — | $0 | Instant for the affected user; doesn't help users who never come back |
+
+**Recommendation (lowest cost, reliable):** pg_cron every 5 minutes (`supabase/scripts/schedule_reconcile_jobs.sql`) + reconcile-on-read + the daily Vercel Cron as an independent backup (`frontend/vercel.json`). All three call the same idempotent function, so overlap is harmless.
+
+**If the scheduler fails:** charges stay held on expired jobs; nothing is lost. The next successful run of any trigger refunds the whole backlog in batches (tested with a failed run followed by recovery). Monitoring query in the runbook.
+
+**Endpoint security:** `/api/internal/reconcile-jobs` requires `Authorization: Bearer <CRON_SECRET>` (≥ 32 chars, constant-time compare); unset/weak secret → 503 for everyone; wrong secret → 401; it never touches the database before auth. It accepts no parameters and returns counts only.
+
+### Known limits of Stage 1
+- 21 other charging routes still use the old pattern (BUG-041).
+- A PDF.co call already started when the request is killed may still finish at PDF.co and cost PDF.co credits (not customer credits).
+- PGlite tests can't run true parallel connections; correctness relies on Postgres row locks, SKIP LOCKED and unique indexes (the indexes are tested directly).

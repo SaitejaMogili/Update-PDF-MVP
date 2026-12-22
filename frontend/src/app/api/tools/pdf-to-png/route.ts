@@ -28,6 +28,7 @@ export async function POST(request: Request) {
   if (file instanceof NextResponse) return file;
 
   return runFileTool({
+    maxDurationSeconds: maxDuration,
     service, userId: user.id, tool: TOOL, cost: CREDIT_COST, inputFileIds: [file.id],
     failureMessage: "Conversion failed. You have not been charged.",
     process: async () => convertToImages(await signUpload(service, file.storage_path), file.filename, "png"),
