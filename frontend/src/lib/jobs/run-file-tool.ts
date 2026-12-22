@@ -299,6 +299,13 @@ async function discardOutput(service: ServiceClientLike, path: string | null, fi
   }
 }
 
+/** A readable one-line message from a zod error (instead of returning the zod object). */
+export function invalidMessage(error: { issues: { path: PropertyKey[]; message: string }[] }): string {
+  const issue = error.issues[0];
+  const where = issue?.path?.length ? `${issue.path.map(String).join(".")}: ` : "";
+  return `Invalid request — ${where}${issue?.message ?? "check the fields"}`;
+}
+
 /** Parse and validate a JSON body. On failure returns a 400 with a readable message (not a zod object). */
 export async function parseJsonBody<T>(request: Request, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } }): Promise<T | NextResponse> {
   const body = await request.json().catch(() => undefined);
