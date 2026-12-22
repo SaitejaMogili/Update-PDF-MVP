@@ -36,13 +36,17 @@ export async function POST(request: Request) {
   // Verify session belongs to user
   const { data: session } = await service
     .from("chat_sessions")
-    .select("id, file_ids")
+    .select("id, file_ids, expires_at")
     .eq("id", sessionId)
     .eq("user_id", user.id)
     .single();
 
   if (!session) {
     return new Response(JSON.stringify({ error: "Session not found" }), { status: 404 });
+  }
+  // Retention (BUG-047): an expired conversation is closed, not charged; it is deleted by the cleanup job.
+  if (session.expires_at && Date.parse(session.expires_at as string) <= Date.now()) {
+    return new Response(JSON.stringify({ error: "This chat has expired and is being deleted for your privacy. Upload the PDF again to start a new chat." }), { status: 410 });
   }
 
   const fileId = session.file_ids[0] as string;

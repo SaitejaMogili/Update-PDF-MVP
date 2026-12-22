@@ -21,6 +21,8 @@ export interface CleanupClient {
 
 export interface CleanupSummary {
   ok: boolean;
+  /** Expired chat conversations deleted (messages included) — migration 0016. */
+  chatSessionsDeleted: number;
   rowsDeleted: number;
   objectsPurged: number;
   objectsRemoved: number;
@@ -70,7 +72,19 @@ export async function cleanupFiles(
   const cfg = retention(opts.env);
   const batchSize = opts.batchSize ?? 200;
   const maxBatches = opts.maxBatches ?? 10;
-  const s: CleanupSummary = { ok: true, rowsDeleted: 0, objectsPurged: 0, objectsRemoved: 0, orphansRemoved: 0, storageErrors: 0, more: false };
+  const s: CleanupSummary = { ok: true, chatSessionsDeleted: 0, rowsDeleted: 0, objectsPurged: 0, objectsRemoved: 0, orphansRemoved: 0, storageErrors: 0, more: false };
+
+  // 0. Expired chat conversations first, so their files become unreferenced and are
+  //    deleted (with their search index) in this same run. Non-fatal: before
+  //    migration 0016 exists this just reports ok: false and file cleanup still runs.
+  let chatOk = true;
+  try {
+    const res = await client.rpc("purge_expired_chat_sessions", { p_limit: 5000 });
+    if (res.error) chatOk = false;
+    else s.chatSessionsDeleted = Number(res.data ?? 0);
+  } catch {
+    chatOk = false;
+  }
 
   // 1. Expired files, in batches.
   for (let i = 1; ; i++) {
@@ -110,5 +124,5 @@ export async function cleanupFiles(
     return { ...s, ok: false };
   }
 
-  return s;
+  return chatOk ? s : { ...s, ok: false };
 }

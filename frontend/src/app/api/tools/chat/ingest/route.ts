@@ -58,6 +58,7 @@ export async function POST(request: Request) {
       .select("id")
       .eq("user_id", user.id)
       .contains("file_ids", [fileId])
+      .gt("expires_at", new Date().toISOString()) // never reuse an expired conversation
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();

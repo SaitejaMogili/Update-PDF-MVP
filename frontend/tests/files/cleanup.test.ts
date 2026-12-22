@@ -23,7 +23,10 @@ function client(opts: { failRemove?: number; failRpc?: string } = {}) {
       await db.exec("set role service_role");
       try {
         const res = await db.query(`select * from public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`, keys.map((k) => args[k]));
-        return { data: res.rows, error: null };
+        // Like supabase-js: a scalar function returns its value; a table function returns rows.
+        const rows = res.rows as Record<string, unknown>[];
+        if (rows.length === 1 && Object.keys(rows[0]).length === 1 && fn in rows[0]) return { data: rows[0][fn], error: null };
+        return { data: rows, error: null };
       } catch (e) {
         return { data: null, error: { message: (e as Error).message } };
       } finally {
@@ -123,6 +126,24 @@ describe("cleanupFiles", () => {
     expect(s).toMatchObject({ objectsPurged: 1, rowsDeleted: 0, objectsRemoved: 1, orphansRemoved: 0 });
     expect(await objects()).toEqual([]);
     expect((await db.query(`select 1 from public.chat_embeddings`)).rows).toHaveLength(1);
+  });
+});
+
+describe("cleanupFiles — chat retention (0016)", () => {
+  it("one run: expired chat conversation deleted, then its file, object and search index", async () => {
+    const f = await file();
+    await db.query(`insert into public.chat_sessions (user_id, file_ids, expires_at) values ($1, $2, now() - interval '1 minute')`, [USER_A, [f.id]]);
+    await db.query(`insert into public.chat_embeddings (file_id, chunk_index, content) values ($1, 0, 'synthetic')`, [f.id]);
+    const s = await cleanupFiles(client());
+    expect(s).toMatchObject({ ok: true, chatSessionsDeleted: 1, rowsDeleted: 1, objectsRemoved: 1 });
+    expect((await db.query(`select 1 from public.chat_embeddings`)).rows).toHaveLength(0);
+    expect(await objects()).toEqual([]);
+  });
+
+  it("chat purge failure is reported but file cleanup still runs", async () => {
+    await file();
+    const s = await cleanupFiles(client({ failRpc: "purge_expired_chat_sessions" }));
+    expect(s).toMatchObject({ ok: false, chatSessionsDeleted: 0, rowsDeleted: 1, objectsRemoved: 1 });
   });
 });
 

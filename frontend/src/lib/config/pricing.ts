@@ -1,3 +1,5 @@
+import { PLAN_FEATURE_FILES } from "@/lib/config/retention-copy";
+
 export const PLANS = {
   free: {
     name: "Free",
@@ -8,7 +10,7 @@ export const PLANS = {
     features: [
       "100 credits / month",
       "All 9 basic PDF tools",
-      "Files deleted after 1 hour",
+      PLAN_FEATURE_FILES,
     ],
     cta: "Get started free",
   },

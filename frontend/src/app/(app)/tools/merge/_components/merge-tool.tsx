@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, X, Upload, Loader2, Download, Plus, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FILE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "idle" | "uploading" | "merging" | "done" | "error";
 
@@ -324,7 +325,7 @@ export function MergeTool() {
 
       {/* Trust line */}
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {FILE_NOTICE}
       </p>
     </div>
   );

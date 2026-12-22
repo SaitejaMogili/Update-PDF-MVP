@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLANS } from "@/lib/config/pricing";
+import { PRICING_NOTICE } from "@/lib/config/retention-copy";
 
 export default function PricingPage() {
   const [loading, setLoading] = useState<string | null>(null);
@@ -147,7 +148,7 @@ export default function PricingPage() {
           </div>
           <div>
             <p className="font-semibold text-slate-900">Are my files safe?</p>
-            <p className="mt-1 text-slate-500">All files are encrypted in transit and automatically deleted after 1 hour. We never read your documents.</p>
+            <p className="mt-1 text-slate-500">{PRICING_NOTICE}</p>
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Upload, Loader2, Download, CheckCircle, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FILE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
 
@@ -267,7 +268,7 @@ export function SplitTool() {
       />
 
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {FILE_NOTICE}
       </p>
     </div>
   );

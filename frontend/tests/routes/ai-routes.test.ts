@@ -180,6 +180,20 @@ const STREAMING = [
   },
 ] as const;
 
+describe("chat retention (BUG-047)", () => {
+  it("an expired chat session → 410, nothing charged, no job", async () => {
+    h.tables.chat_sessions = [{ id: SESSION, user_id: USER_A, file_ids: [FILE_ID], expires_at: new Date(Date.now() - 60_000).toISOString() }];
+    h.tables.chat_messages = [];
+    const jobsBefore = (await h.db.query(`select count(*)::int n from public.tool_jobs where tool_slug = 'chat'`)).rows[0];
+    const res = await (await import("@/app/api/tools/chat/message/route")).POST(post({ sessionId: SESSION, message: "Still there?" }));
+    expect(res.status).toBe(410);
+    expect((await res.json()).error).toMatch(/expired/i);
+    expect(await balance(h.db, USER_A)).toBe(100);
+    expect((await h.db.query(`select count(*)::int n from public.tool_jobs where tool_slug = 'chat'`)).rows[0]).toEqual(jobsBefore);
+    expect(h.tables.chat_messages).toHaveLength(0);
+  });
+});
+
 describe.each(STREAMING)("$name (streaming)", ({ tool, setup, call, answers, answerTable, tokenKey }) => {
   beforeEach(() => setup());
 

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Sparkles, Upload, FileText, Loader2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SummaryResult } from "@/lib/tools/summarize";
+import { AI_FILE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
 
@@ -290,7 +291,7 @@ export function SummarizeTool() {
       />
 
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {AI_FILE_NOTICE}
       </p>
     </div>
   );

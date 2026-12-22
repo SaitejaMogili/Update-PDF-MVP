@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CHAT_NOTICE } from "@/lib/config/retention-copy";
 
 const AI_GRADIENT = "linear-gradient(135deg, #7C3AED 0%, #A78BFA 100%)";
 
@@ -243,7 +244,7 @@ export function ChatTool() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
         />
         <p className="text-center text-xs text-slate-400">
-          Files are encrypted in transit and automatically deleted after 1 hour.
+          {CHAT_NOTICE}
         </p>
       </div>
     );

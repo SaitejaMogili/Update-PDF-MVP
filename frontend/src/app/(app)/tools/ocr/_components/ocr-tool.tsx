@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { FileText, Upload, Loader2, Download, CheckCircle, ScanText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PDFCO_FILE_NOTICE } from "@/lib/config/retention-copy";
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
 
@@ -241,7 +242,7 @@ export function OcrTool() {
       />
 
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {PDFCO_FILE_NOTICE}
       </p>
     </div>
   );

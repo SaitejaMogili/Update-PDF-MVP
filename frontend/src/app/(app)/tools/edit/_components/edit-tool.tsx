@@ -5,6 +5,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { Upload, Loader2, Download, CheckCircle, PenLine, X, MousePointer, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PDFCO_FILE_NOTICE } from "@/lib/config/retention-copy";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
@@ -720,7 +721,7 @@ export function EditTool() {
         onChange={(e) => { const f = e.target.files?.[0]; if (f) pickImage(f); }} />
 
       <p className="text-center text-xs text-slate-400">
-        Files are encrypted in transit and automatically deleted after 1 hour.
+        {PDFCO_FILE_NOTICE}
       </p>
     </div>
   );
