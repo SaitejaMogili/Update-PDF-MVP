@@ -71,6 +71,8 @@
 
 > **Credits safety (2026-12-22, BUG-039/041):** **every** charging tool (29 routes: PDF tools, page tools, AI tools incl. streamed chat, cheque, invoices, templates) creates its job and charge in one database transaction and is refunded automatically — exactly once — if it fails or the server is killed. Chat answers are charged only once fully streamed and saved. Needs migrations 0012–0014 applied. See docs/CHARGING_ROUTES_INVENTORY.md.
 
+> **File retention (2026-12-22, BUG-010):** uploads and outputs expire after `FILE_RETENTION_MINUTES` (default 60). Expired files are refused and never get download links; the cleanup job deletes them (daily on Vercel Hobby, optional every 15 min via pg_cron). Chat/Brain keep their search index while the session/workspace exists. Needs migration 0015.
+
 ## 3. OCR & editing
 
 | Feature | FE | BE | Tested | Result | Missing config | Bugs | Fix time | Cost / run | Priority |
@@ -164,5 +166,5 @@ AI-assist for templates was not tested (needs `OPENAI_API_KEY`). Free-tier water
 | All 45 API routes reject anonymous calls | API | 🟢 401 (webhook 400) | |
 | Type-check | `tsc --noEmit` | 🟢 0 errors | |
 | Automated tests | `npm test` | 🟢 67 tests (DB security, billing, webhook) | Tool/UI e2e tests still missing |
-| Lint | `npm run lint` | 🟡 runs now; 10 pre-existing errors (BUG-026) | |
+| Lint | `npm run lint` | 🟢 0 problems (BUG-026 fixed 2026-12-22) | |
 | Production build | `npm run build` | 🟢 passes | |

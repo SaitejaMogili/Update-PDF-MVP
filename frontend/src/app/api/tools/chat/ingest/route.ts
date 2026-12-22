@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { EXPIRED_FILE_MESSAGE, isFileExpired } from "@/lib/config/retention";
 import { ingestPdf } from "@/lib/tools/chat";
 
 const bodySchema = z.object({
@@ -25,12 +26,13 @@ export async function POST(request: Request) {
   // Verify file ownership
   const { data: file } = await service
     .from("files")
-    .select("id, storage_path, filename")
+    .select("id, storage_path, filename, expires_at")
     .eq("id", fileId)
     .eq("user_id", user.id)
     .single();
 
   if (!file) return NextResponse.json({ error: "File not found" }, { status: 404 });
+  if (isFileExpired(file)) return NextResponse.json({ error: EXPIRED_FILE_MESSAGE }, { status: 410 });
 
   try {
     // Download PDF and ingest (idempotent — skips if already done)

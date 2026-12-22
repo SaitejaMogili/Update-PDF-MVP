@@ -67,6 +67,6 @@ export async function setBalance(db: PGlite, userId: string, n: number) {
 
 export async function insertFile(db: PGlite, userId: string): Promise<string> {
   const r = await db.query<{ id: string }>(
-    `insert into public.files (user_id, storage_path, filename, mime_type, size_bytes) values ($1, 'outputs/x.pdf', 'x.pdf', 'application/pdf', 10) returning id`, [userId]);
+    `insert into public.files (user_id, storage_path, filename, mime_type, size_bytes) values ($1, $2, 'x.pdf', 'application/pdf', 10) returning id`, [userId, `${userId}/x.pdf`]);
   return r.rows[0].id;
 }

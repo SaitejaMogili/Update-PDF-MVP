@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { loadUserPdf, parseJsonBody, runFileTool, signUpload } from "@/lib/jobs/run-file-tool";
 import { PDFCO_MAX_INPUT_BYTES } from "@/lib/pdf-co";
+import { isFileExpired } from "@/lib/config/retention";
 import { editPdf, type EditAnnotation } from "@/lib/tools/edit";
 
 // PDF.co jobs can take up to ~3 minutes; the client gives up after 240 s.
@@ -62,9 +63,9 @@ export async function POST(request: Request) {
   const imagePaths = new Map<string, string>();
   for (const imageId of imageIds) {
     const { data: img, error } = await service
-      .from("files").select("id, storage_path, mime_type")
+      .from("files").select("id, storage_path, mime_type, expires_at")
       .eq("id", imageId).eq("user_id", user.id).single();
-    if (error || !img?.storage_path) return NextResponse.json({ error: "An image you added could not be found. Please add it again." }, { status: 404 });
+    if (error || !img?.storage_path || isFileExpired(img)) return NextResponse.json({ error: "An image you added could not be found. Please add it again." }, { status: 404 });
     if (!IMAGE_TYPES.includes(String(img.mime_type))) return NextResponse.json({ error: "Images must be PNG or JPEG." }, { status: 415 });
     imagePaths.set(imageId, img.storage_path);
   }

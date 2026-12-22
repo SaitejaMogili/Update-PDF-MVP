@@ -16,7 +16,7 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - ✅ Rollback scripts for 0009/0010 written and tested; runbook in `DATABASE_MIGRATION_RUNBOOK.md`
 - 🔒 Approve billing policy decisions (`BILLING_POLICY.md`)
 - 🔒 Back up production, then apply 0009 → 0010 following the runbook
-- ⬜ BUG-010 — scheduled deletion of expired files
+- 🟡 BUG-010 — scheduled deletion of expired files: built + tested locally (0015, cleanup route, daily cron) — ⬜ apply 0015 — ⬜ optional 15-min schedule (`supabase/scripts/schedule_cleanup_files.sql`, after confirming pg_cron/pg_net on your plan) — ⬜ verify a test upload disappears after expiry in production
 - ⬜ BUG-013 — rate limiting (per user + per IP) on tool and auth routes
 - 🔒 Disable the stray git repo at `C:\Users\shabb\.git` (rename to `.git-old`)
 - 🔒 Confirm in Supabase dashboard: email confirmation ON, leaked-password protection ON
@@ -25,9 +25,11 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - ✅ BUG-002 cheque fixed in code (2026-12-22) — founder to print one sample at 100% scale on plain paper and check alignment
 - ✅ BUG-003 (₹ / Unicode) and BUG-004 (templates) fixed in code (2026-12-22) — founder to generate one INR invoice and one resume while signed in
 - ✅ BUG-005–009 PDF tools fixed; real PDF.co run 14/14 passed (2026-12-22, 250 credits) — ⬜ signed-in browser test of each tool
-- 🟡 Credit reconciliation for all 29 charging routes (BUG-039/041) built and tested locally — ⬜ apply migrations 0012, 0013, 0014 in order (founder approval, runbook) — ⬜ set `CRON_SECRET` (≥ 32 chars) in Vercel — ⬜ schedule pg_cron (`supabase/scripts/schedule_reconcile_jobs.sql`) — ⬜ deploy
+- 🟡 Credit reconciliation for all 29 charging routes (BUG-039/041) built and tested locally — ⬜ apply migrations 0011–0015 in order (founder approval, runbook) — ⬜ set `CRON_SECRET` (≥ 32 chars) in Vercel — ⬜ schedule pg_cron (`supabase/scripts/schedule_reconcile_jobs.sql`) — ⬜ deploy
 - ✅ All charging routes on the job lifecycle (BUG-041, 2026-12-22)
-- ⬜ Deploy order: migrations 0012–0014 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
+- ✅ Lint clean (0 errors, 0 warnings)
+- ⬜ Pull request reviewed and merged (founder)
+- ⬜ Deploy order: migrations 0011–0015 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
 - ⬜ Apply migration 0011 (uploads bucket accepts images, for Edit PDF) — founder approval
 - ⬜ Decide PDF→Word provider (BUG-005) and PDF.co tool pricing (BUG-034, see PDF_TOOLS_COSTS.md)
 - ✅ Vercel: 300 s is the Hobby maximum and default with Fluid compute (docs checked) — routes use 300

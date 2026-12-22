@@ -7,7 +7,7 @@ Pace assumption: 1.5–2 focused hours/day (~10–12 h/week). Dates are targets,
 - Database security holes (BUG-001/012/015)
 - Cheque crash, fonts (₹, line breaks), template crashes
 - PDF.co tools: Compress, PDF→Word, PDF→JPG/PNG, Edit, Fill form
-- Text extraction (BUG-009), file auto-delete (BUG-010)
+- Text extraction (BUG-009) ✅, file auto-delete (BUG-010) ✅ in code (needs migration 0015)
 - Founder logged-in test pass
 
 **Exit:** all basic + conversion tools GREEN end-to-end.

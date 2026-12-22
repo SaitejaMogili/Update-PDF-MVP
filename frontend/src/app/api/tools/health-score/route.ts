@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { downloadUpload, runJob } from "@/lib/jobs/run-file-tool";
+import { EXPIRED_FILE_MESSAGE, isFileExpired } from "@/lib/config/retention";
 import { healthScorePdf } from "@/lib/tools/health-score";
 
 export const runtime = "nodejs";
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
 
   const { data: file, error: fileError } = await service
     .from("files")
-    .select("id, storage_path, filename, size_bytes")
+    .select("id, storage_path, filename, size_bytes, expires_at")
     .eq("id", fileId)
     .eq("user_id", user.id)
     .single();
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
   if (fileError || !file) {
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
+  if (isFileExpired(file)) return NextResponse.json({ error: EXPIRED_FILE_MESSAGE }, { status: 410 });
 
   if ((file.size_bytes ?? 0) > MAX_FILE_SIZE) {
     return NextResponse.json(

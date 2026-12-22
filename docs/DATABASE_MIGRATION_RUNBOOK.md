@@ -189,8 +189,49 @@ select policyname from pg_policies where schemaname='storage' and tablename='obj
 Then: run Summarize once (job `done`, `output_file_id` null, one `job_charge:summarize` ledger row) and open one tool's download link (still works — signed URL).
 
 ## Deploy order
-1. Backup. 2. Apply 0012 → 0013 → 0014. 3. Deploy app code. 4. Set `CRON_SECRET` (≥ 32 chars). 5. Optional pg_cron script.
+1. Backup. 2. Apply 0012 → 0013 → 0014 → 0015. 3. Deploy app code. 4. Set `CRON_SECRET` (≥ 32 chars). 5. Optional pg_cron scripts.
 Old app code keeps working after the migrations (it uses the service role and the old functions); the new app code **does not** work before them (tools answer 503 "couldn't start this job — not charged").
 
 ## Tested (isolated PGlite)
 `tests/db/jobs-without-output.test.ts` (0013 before/after, ownership, expiry, permissions, rollback) and `tests/db/outputs-policy.test.ts` (0014 before/after, uploads unaffected, rollback).
+
+
+---
+
+# Migration 0015 — file retention cleanup (BUG-010, BUG-044, BUG-045)
+
+**Not applied.** Apply after 0014. Compatible both ways: old app code works after it (all `files` inserts already use the service role), and the new app code works before it (the cleanup route just reports `ok: false` until the functions exist).
+
+| Change | Risk | Note |
+|---|---|---|
+| Drop policy "users insert own files"; revoke user INSERT/UPDATE on `files` | Low — no client code writes `files` (checked) | Users can still read/delete their own rows |
+| `files_storage_path_owner` CHECK (NOT VALID) | Low — enforced on new writes only | Existing odd rows don't block the migration |
+| `files.object_deleted_at` column | None | |
+| FKs on tool_jobs/cheques/template_instances/invoices.output_file_id → ON DELETE SET NULL | Low — brief lock on each table | History rows survive file deletion |
+| `claim_file_cleanup`, `list_orphan_storage_objects` (security definer, service_role only) | Low | Read `storage.objects`; never delete Storage rows directly |
+
+## Before applying — check (read-only SQL)
+```sql
+-- rows that would violate the new path rule (informational; NOT VALID won't fail on them)
+select count(*) from public.files where storage_path <> '' and storage_path not like user_id::text || '/%';
+-- confirm the FK names match the defaults the migration replaces
+select conname from pg_constraint where conname like '%output_file_id_fkey';
+-- how many files are already expired (first cleanup run size)
+select count(*) from public.files where expires_at < now();
+```
+If the first count is not 0, look at those rows before the first cleanup run (they may point at another user's folder — BUG-044).
+
+## Verify after applying
+```sql
+-- read-only: functions exist and users cannot call them (do NOT call claim_file_cleanup by hand — it deletes)
+select proname, has_function_privilege('authenticated', oid, 'execute') as users_can_call
+  from pg_proc where proname in ('claim_file_cleanup', 'list_orphan_storage_objects');  -- expect false, false
+select policyname from pg_policies where tablename = 'files';  -- no "users insert own files"
+```
+Then call the endpoint once with the secret (from a trusted shell, secret from an env var): `curl -H "Authorization: Bearer $CRON_SECRET" https://<domain>/api/internal/cleanup-files` → counts JSON.
+
+## Rollback
+`supabase/rollbacks/0015_file_retention_cleanup.down.sql` (remove the cleanup cron first). Deleted files cannot be restored — they had expired.
+
+## Tested (isolated PGlite)
+`tests/db/file-cleanup.test.ts` (18: rules, running jobs, chat/Brain, logos, history FKs, abandoned uploads, cross-user, orphans, retries, permissions, before/after, rollback) and `tests/files/cleanup.test.ts` (runner + Storage failures + config + route auth).

@@ -5,10 +5,10 @@ import { jobTtlSeconds } from "@/lib/jobs/config";
 import { ToolError } from "@/lib/tools/errors";
 import type { ToolOutput } from "@/lib/tools/output";
 import { DocumentInputError } from "@/lib/pdf/text";
+import { EXPIRED_FILE_MESSAGE, fileExpiresAt, isFileExpired, retention } from "@/lib/config/retention";
 import { aiProviderError } from "@/lib/ai-errors";
 
 /** Output files expire after one hour (rule 9). */
-const OUTPUT_TTL_MS = 60 * 60 * 1000;
 
 /** The subset of the Supabase service client this module uses (keeps tests simple). */
 export interface ServiceClientLike extends Partial<RpcClientLike> {
@@ -22,6 +22,7 @@ export interface UserFile {
   filename: string;
   size_bytes: number | null;
   mime_type: string | null;
+  expires_at?: string | null;
 }
 
 /**
@@ -36,13 +37,14 @@ export async function loadUserPdf(
 ): Promise<UserFile | NextResponse> {
   const { data: file, error } = await service
     .from("files")
-    .select("id, storage_path, filename, size_bytes, mime_type")
+    .select("id, storage_path, filename, size_bytes, mime_type, expires_at")
     .eq("id", fileId)
     .eq("user_id", userId)
     .single();
   if (error || !file) return NextResponse.json({ error: "File not found" }, { status: 404 });
 
   const f = file as UserFile;
+  if (isFileExpired(f)) return NextResponse.json({ error: EXPIRED_FILE_MESSAGE }, { status: 410 });
   const isPdf = (f.mime_type ?? "").toLowerCase() === "application/pdf" || /\.pdf$/i.test(f.filename);
   if (!isPdf) return NextResponse.json({ error: "Please upload a PDF file." }, { status: 415 });
   if (f.size_bytes !== null && f.size_bytes > maxBytes) {
@@ -64,13 +66,14 @@ export async function loadUserFiles(
 ): Promise<UserFile[] | NextResponse> {
   const { data, error } = await service
     .from("files")
-    .select("id, storage_path, filename, size_bytes, mime_type")
+    .select("id, storage_path, filename, size_bytes, mime_type, expires_at")
     .in("id", fileIds)
     .eq("user_id", userId);
   const rows = (data ?? []) as UserFile[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const ordered = fileIds.map((id) => byId.get(id));
   if (error || ordered.some((r) => !r)) return NextResponse.json({ error: notFoundMessage }, { status: 404 });
+  if (ordered.some((r) => isFileExpired(r!))) return NextResponse.json({ error: EXPIRED_FILE_MESSAGE }, { status: 410 });
   return ordered as UserFile[];
 }
 
@@ -254,7 +257,7 @@ export async function storeOutput(
       size_bytes: output.bytes.byteLength,
       mime_type: output.mimeType.split(";")[0],
       storage_path: path,
-      expires_at: new Date(Date.now() + OUTPUT_TTL_MS).toISOString(),
+      expires_at: fileExpiresAt(),
     })
     .select("id")
     .single();
@@ -285,11 +288,11 @@ export async function runFileTool(opts: RunFileToolOptions): Promise<NextRespons
 
 /** Signed download URL for a stored output (1 hour), with the friendly file name. */
 export async function signOutput(service: ServiceClientLike, path: string, filename?: string): Promise<string | null> {
-  const { data } = await service.storage.from("outputs").createSignedUrl(path, 3600, filename ? { download: filename } : undefined);
+  const { data } = await service.storage.from("outputs").createSignedUrl(path, Math.min(3600, retention().fileMinutes * 60), filename ? { download: filename } : undefined);
   return (data?.signedUrl as string | undefined) ?? null;
 }
 
-/** Best effort: remove an output that must not be delivered. Its 1-hour expiry is the backstop. */
+/** Best effort: remove an output that must not be delivered. Its expiry + the cleanup job are the backstop. */
 async function discardOutput(service: ServiceClientLike, path: string | null, fileId: string | null): Promise<void> {
   try {
     if (fileId) await service.from("files").delete().eq("id", fileId);

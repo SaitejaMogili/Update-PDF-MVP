@@ -117,6 +117,17 @@ Restore Compress, PDF→Word, Fill Form, Edit, PDF→JPG/PNG, PDF→Text; make p
 ### Checks
 - See final commit: full suite, tsc, lint, build.
 
+## 2026-12-22 — Day 1 (cont.): GitHub checkpoint, readiness audit, file retention
+### Done
+- Pushed `fix/pdf-tools-reliability` (no PR yet: `gh` not installed, browser not signed in to GitHub). Branch diff reviewed; secret scan clean; no CI configured in the repo.
+- Read-only audit: no Supabase/Vercel CLI or connector access from this machine → manual verification steps written (report). Found that **no file cleanup existed** (0014's comment assumed one).
+- BUG-010: migration 0015 + `lib/files/cleanup.ts` + `/api/internal/cleanup-files` (daily cron) + optional pg_cron/pg_net script; retention config `lib/config/retention.ts`; expired files refused (410) and never signed; signed links capped at file expiry.
+- BUG-044 (users could insert files rows → cross-user reads / retention bypass) and BUG-045 (FKs blocking deletion; chat index cascade) fixed in 0015.
+- BUG-026: lint 4 errors + 5 warnings → 0.
+- Verify PRD + roadmap entry (docs only).
+### Checks
+- 449 tests pass (36 new), 14 real-API skipped; tsc 0; lint 0 problems; build 0. Full suite run twice.
+
 ## Template for each session
 
 ```
