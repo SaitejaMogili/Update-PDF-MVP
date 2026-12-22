@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { runJob, signOutput, storeOutput } from "@/lib/jobs/run-file-tool";
 import { generateVoiceDoc, DOC_TYPES, type DocTypeKey } from "@/lib/tools/voice-to-doc";
+
+export const runtime = "nodejs";
+// OpenAI calls time out at 240 s; the job expires at maxDuration + grace.
+export const maxDuration = 300;
 
 const CREDIT_COST = 10;
 const MAX_AUDIO_SIZE = 25 * 1024 * 1024; // 25 MB — Whisper limit
@@ -36,83 +40,35 @@ export async function POST(request: Request) {
 
   const service = createServiceClient();
 
-  const debit = await debitCredits(user.id, CREDIT_COST, "voice-to-doc");
-  if (!debit.ok) {
-    return NextResponse.json(
-      {
-        error:
-          debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error",
-      },
-      { status: 402 }
-    );
-  }
+  const outputFilename = `voice-${docType}-${Date.now()}.pdf`;
 
-  const { data: job, error: jobError } = await service
-    .from("tool_jobs")
-    .insert({
-      user_id: user.id,
-      tool_slug: "voice-to-doc",
-      status: "processing",
-      credits_charged: CREDIT_COST,
-      started_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (jobError || !job) {
-    await refundCredits(user.id, CREDIT_COST, "voice_to_doc_job_create_failed");
-    return NextResponse.json({ error: "Failed to create job" }, { status: 500 });
-  }
-
-  try {
-    const audioBuffer = await audio.arrayBuffer();
-    const outputFilename = `voice-${docType}-${Date.now()}.pdf`;
-    const outputPath = `${user.id}/voice-${Date.now()}.pdf`;
-
-    const pdfBuffer = await generateVoiceDoc(
-      audioBuffer,
-      audio.type || "audio/webm",
-      docType as DocTypeKey,
-      audio.name || `recording.${audio.type?.split("/")[1] ?? "webm"}`
-    );
-
-    const { error: uploadErr } = await service.storage
-      .from("outputs")
-      .upload(outputPath, pdfBuffer, {
-        contentType: "application/pdf",
-        upsert: false,
-      });
-    if (uploadErr) throw new Error("Failed to upload output file");
-
-    await service
-      .from("tool_jobs")
-      .update({
-        status: "done",
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", job.id);
-
-    const { data: signed } = await service.storage
-      .from("outputs")
-      .createSignedUrl(outputPath, 3600);
-
-    return NextResponse.json({
-      jobId: job.id,
-      status: "done",
-      downloadUrl: signed?.signedUrl ?? null,
-      filename: outputFilename,
-    });
-  } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "voice_to_doc_failed", job.id);
-    await service
-      .from("tool_jobs")
-      .update({
-        status: "failed",
-        error_message: String(err),
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", job.id);
-    console.error("[voice-to-doc]", err);
-    return NextResponse.json({ error: "Processing failed. Please try again." }, { status: 500 });
-  }
+  return runJob({
+    service, userId: user.id, tool: "voice-to-doc", cost: CREDIT_COST, inputFileIds: [],
+    params: { docType },
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Processing failed. Please try again.",
+    work: async (jobId) => {
+      const audioBuffer = await audio.arrayBuffer();
+      const pdfBuffer = await generateVoiceDoc(
+        audioBuffer,
+        audio.type || "audio/webm",
+        docType as DocTypeKey,
+        audio.name || `recording.${audio.type?.split("/")[1] ?? "webm"}`
+      );
+      // Now recorded in `files` too, so the 1-hour cleanup deletes it (rule 9).
+      const stored = await storeOutput(service, user.id, jobId,
+        { bytes: new Uint8Array(pdfBuffer), filename: outputFilename, mimeType: "application/pdf", extension: "pdf" },
+        "Processing failed. Please try again.");
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: async () => NextResponse.json({
+          jobId,
+          status: "done",
+          downloadUrl: await signOutput(service, stored.path),
+          filename: outputFilename,
+        }),
+      };
+    },
+  });
 }

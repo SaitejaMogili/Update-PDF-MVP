@@ -18,7 +18,7 @@ export function fakeLifecycle(opts: {
 } = {}) {
   const state = {
     balance: opts.balance ?? 100,
-    jobs: new Map<string, { status: string; refunded: boolean; cost: number; code?: string; message?: string; outputFileId?: string; ttlSeconds: number; params: unknown }>(),
+    jobs: new Map<string, { status: string; refunded: boolean; cost: number; code?: string; message?: string; outputFileId?: string | null; ttlSeconds: number; params: unknown }>(),
     refunds: 0,
   };
   const lc = {

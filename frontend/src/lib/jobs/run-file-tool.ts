@@ -5,6 +5,7 @@ import { jobTtlSeconds } from "@/lib/jobs/config";
 import { ToolError } from "@/lib/tools/errors";
 import type { ToolOutput } from "@/lib/tools/output";
 import { DocumentInputError } from "@/lib/pdf/text";
+import { aiProviderError } from "@/lib/ai-errors";
 
 /** Output files expire after one hour (rule 9). */
 const OUTPUT_TTL_MS = 60 * 60 * 1000;
@@ -69,6 +70,12 @@ export async function signUpload(service: ServiceClientLike, storagePath: string
 export function publicError(err: unknown, fallback: string): { status: number; message: string; code: string } {
   if (err instanceof ToolError) return { status: err.httpStatus, message: err.publicMessage, code: err.code };
   if (err instanceof DocumentInputError) return { status: 400, message: err.message, code: "document_input" };
+  const ai = aiProviderError(err);
+  if (ai) return ai;
+  // pdf-lib's EncryptedPDFError doesn't survive instanceof across bundles; match the class name.
+  if ((err as { name?: string })?.name === "EncryptedPDFError") {
+    return { status: 400, message: "This PDF is password-protected. Remove the password and try again.", code: "encrypted_pdf" };
+  }
   return { status: 500, message: fallback, code: "internal" };
 }
 
@@ -77,48 +84,67 @@ export function publicError(err: unknown, fallback: string): { status: number; m
  * only the tool, job id, error class and code.
  */
 export function logToolFailure(tool: string, jobId: string | null, err: unknown, extra: Record<string, string | number> = {}): void {
-  const e = err as { name?: string; code?: string; providerStatus?: number };
+  const e = err as { name?: string; code?: string; providerStatus?: number; status?: unknown };
   console.error(`[${tool}] failed`, {
     jobId,
     error: e?.name ?? typeof err,
     code: err instanceof ToolError ? err.code : undefined,
-    providerStatus: e?.providerStatus,
+    providerStatus: e?.providerStatus ?? (typeof e?.status === "number" ? e.status : undefined),
     ...extra,
   });
 }
 
-export interface RunFileToolOptions {
+interface JobBase {
   service: ServiceClientLike;
   userId: string;
   tool: string;
   cost: number;
   inputFileIds: string[];
-  /** Stored on the job row. Never put secrets (passwords) or document text here. */
+  /** Stored on the job row. Never put secrets (passwords), prompts or document text here. */
   params?: Record<string, unknown>;
   /** Message for unexpected errors. */
   failureMessage: string;
-  /** Does the work. Called once, after the job exists and credits are reserved. */
-  process: (jobId: string) => Promise<ToolOutput>;
   /** The route's maxDuration; sets when an abandoned job may be refunded. Default 300. */
   maxDurationSeconds?: number;
-  /** Defaults to the database functions from migration 0012 via service.rpc. */
+  /** Defaults to the database functions from migrations 0012/0013 via service.rpc. */
   lifecycle?: JobLifecycle;
+}
+
+export interface RunFileToolOptions extends JobBase {
+  /** Does the work. Called once, after the job exists and credits are reserved. */
+  process: (jobId: string) => Promise<ToolOutput>;
+}
+
+/** What a job's work produced. */
+export interface JobResult {
+  /** files.id of the stored output, or null when the result is not a file. */
+  outputFileId: string | null;
+  /** Builds the success response (only called once the job is safely marked done). */
+  respond: () => Promise<NextResponse> | NextResponse;
+  /** Removes anything that must not be delivered (late result / refund). Best effort. */
+  discard?: () => Promise<void>;
+}
+
+export interface RunJobOptions extends JobBase {
+  /** Does the work. Throw on failure (ToolError / DocumentInputError for user-facing messages). */
+  work: (jobId: string) => Promise<JobResult>;
 }
 
 export const EXPIRED_MESSAGE = "This job took too long and was cancelled. Your credits have been refunded.";
 export const PENDING_REFUND_MESSAGE = "Something went wrong. If your credits were charged they will be refunded automatically within a few minutes.";
 
 /**
- * start_tool_job (job + charge, atomic) → process → store output → complete_tool_job.
+ * The durable job lifecycle for any charged operation:
+ * start_tool_job (job + charge, atomic) → work → complete_tool_job.
  *
- * Money rules (BUG-039, BUG-035):
+ * Money rules (BUG-039, BUG-035, BUG-041):
  *  - The charge and the job row are created in one database transaction.
  *  - Any failure calls fail_tool_job, which refunds at most once (enforced in SQL).
  *  - If this request is killed mid-way, the job expires and reconciliation refunds it.
- *  - A job refunded meanwhile cannot be completed: its output is deleted and the
+ *  - A job refunded or expired meanwhile cannot be completed: its output is discarded and the
  *    user is told the credits were refunded (no free output after a refund).
  */
-export async function runFileTool(opts: RunFileToolOptions): Promise<NextResponse> {
+export async function runJob(opts: RunJobOptions): Promise<NextResponse> {
   const { service, userId, tool, cost } = opts;
   const lifecycle = opts.lifecycle ?? rpcLifecycle(service as RpcClientLike);
 
@@ -139,40 +165,12 @@ export async function runFileTool(opts: RunFileToolOptions): Promise<NextRespons
   }
   const jobId = started.jobId;
 
-  let outputPath: string | null = null;
-  let outputFileId: string | null = null;
-
+  let result: JobResult;
   try {
-    const output = await opts.process(jobId);
-    if (!output.bytes?.length) throw new ToolError("empty_output", opts.failureMessage, 502);
-
-    outputPath = `${userId}/${jobId}.${output.extension}`;
-    const { error: uploadError } = await service.storage
-      .from("outputs")
-      .upload(outputPath, output.bytes, { contentType: output.mimeType, upsert: false });
-    if (uploadError) {
-      outputPath = null;
-      throw new ToolError("output_upload_failed", opts.failureMessage, 500);
-    }
-
-    const { data: outputFile, error: fileError } = await service
-      .from("files")
-      .insert({
-        user_id: userId,
-        filename: output.filename,
-        size_bytes: output.bytes.byteLength,
-        mime_type: output.mimeType.split(";")[0],
-        storage_path: outputPath,
-        expires_at: new Date(Date.now() + OUTPUT_TTL_MS).toISOString(),
-      })
-      .select("id")
-      .single();
-    if (fileError || !outputFile) throw new ToolError("output_record_failed", opts.failureMessage, 500);
-    outputFileId = (outputFile as { id: string }).id;
+    result = await opts.work(jobId);
   } catch (err) {
     const pub = publicError(err, opts.failureMessage);
     logToolFailure(tool, jobId, err);
-    await discardOutput(service, outputPath, outputFileId);
     const failed = await lifecycle.fail(jobId, pub.code, pub.message);
     if (!failed.ok) {
       // Database unreachable: the job stays "processing" and is refunded on expiry.
@@ -182,13 +180,17 @@ export async function runFileTool(opts: RunFileToolOptions): Promise<NextRespons
     return NextResponse.json({ error: pub.message, jobId }, { status: pub.status });
   }
 
-  const done = await lifecycle.complete(jobId, outputFileId as string);
-  if (done.ok) return NextResponse.json({ jobId, status: "done" }, { status: 202 });
+  const discard = async () => {
+    try { await result.discard?.(); } catch { /* cleanup must never change the response */ }
+  };
+
+  const done = await lifecycle.complete(jobId, result.outputFileId);
+  if (done.ok) return result.respond();
 
   if (done.error === "not_processing" || done.error === "expired") {
     // Late result: the job is past its deadline (and may already be refunded). Don't deliver it;
     // make sure the refund happened (fail_tool_job is a no-op if it already did).
-    await discardOutput(service, outputPath, outputFileId);
+    await discard();
     if (done.error === "expired") await lifecycle.fail(jobId, "expired", EXPIRED_MESSAGE);
     logToolFailure(tool, jobId, new Error("late_completion"), { stage: "complete" });
     return NextResponse.json({ error: EXPIRED_MESSAGE, jobId }, { status: 409 });
@@ -197,11 +199,72 @@ export async function runFileTool(opts: RunFileToolOptions): Promise<NextRespons
   // Unknown outcome (database error). If the job is still processing, fail + refund it now;
   // if completion actually committed, fail_tool_job reports "done" and we deliver.
   const failed = await lifecycle.fail(jobId, "complete_failed", opts.failureMessage);
-  if (failed.ok && failed.status === "done") return NextResponse.json({ jobId, status: "done" }, { status: 202 });
-  await discardOutput(service, outputPath, outputFileId);
+  if (failed.ok && failed.status === "done") return result.respond();
+  await discard();
   logToolFailure(tool, jobId, new Error(done.error), { stage: "complete" });
   if (!failed.ok) return NextResponse.json({ error: PENDING_REFUND_MESSAGE, jobId }, { status: 503 });
   return NextResponse.json({ error: opts.failureMessage, jobId }, { status: 500 });
+}
+
+/**
+ * Store a produced file in the outputs bucket and record it in `files` (1-hour expiry).
+ * Returns the file id and a discard function; throws ToolError on failure (after cleaning up).
+ */
+export async function storeOutput(
+  service: ServiceClientLike,
+  userId: string,
+  jobId: string,
+  output: ToolOutput,
+  failureMessage: string,
+): Promise<{ fileId: string; path: string; discard: () => Promise<void> }> {
+  if (!output.bytes?.length) throw new ToolError("empty_output", failureMessage, 502);
+  const path = `${userId}/${jobId}.${output.extension}`;
+  const { error: uploadError } = await service.storage
+    .from("outputs")
+    .upload(path, output.bytes, { contentType: output.mimeType, upsert: false });
+  if (uploadError) throw new ToolError("output_upload_failed", failureMessage, 500);
+
+  const { data: outputFile, error: fileError } = await service
+    .from("files")
+    .insert({
+      user_id: userId,
+      filename: output.filename,
+      size_bytes: output.bytes.byteLength,
+      mime_type: output.mimeType.split(";")[0],
+      storage_path: path,
+      expires_at: new Date(Date.now() + OUTPUT_TTL_MS).toISOString(),
+    })
+    .select("id")
+    .single();
+  if (fileError || !outputFile) {
+    await discardOutput(service, path, null);
+    throw new ToolError("output_record_failed", failureMessage, 500);
+  }
+  const fileId = (outputFile as { id: string }).id;
+  return { fileId, path, discard: () => discardOutput(service, path, fileId) };
+}
+
+/** File tools: process → store output → 202 { jobId, status: "done" } (polled via /api/jobs/{id}). */
+export async function runFileTool(opts: RunFileToolOptions): Promise<NextResponse> {
+  const { process, ...base } = opts;
+  return runJob({
+    ...base,
+    work: async (jobId) => {
+      const output = await process(jobId);
+      const stored = await storeOutput(opts.service, opts.userId, jobId, output, opts.failureMessage);
+      return {
+        outputFileId: stored.fileId,
+        discard: stored.discard,
+        respond: () => NextResponse.json({ jobId, status: "done" }, { status: 202 }),
+      };
+    },
+  });
+}
+
+/** Signed download URL for a stored output (1 hour), with the friendly file name. */
+export async function signOutput(service: ServiceClientLike, path: string, filename?: string): Promise<string | null> {
+  const { data } = await service.storage.from("outputs").createSignedUrl(path, 3600, filename ? { download: filename } : undefined);
+  return (data?.signedUrl as string | undefined) ?? null;
 }
 
 /** Best effort: remove an output that must not be delivered. Its 1-hour expiry is the backstop. */

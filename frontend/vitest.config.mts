@@ -13,6 +13,10 @@ const config = {
     include: ["tests/**/*.test.ts"],
     environment: "node",
     testTimeout: 60_000,
+    hookTimeout: 60_000,
+    // Each DB test file runs several in-memory Postgres (PGlite) instances; too many at
+    // once starves memory/CPU and made billing tests flaky. 4 workers keeps it reliable.
+    maxWorkers: 4,
     // Synthetic values only — no real keys. Price IDs let the code map prices to plans.
     env: {
       STRIPE_PRO_PRICE_ID: "price_test_pro",

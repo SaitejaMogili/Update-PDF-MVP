@@ -30,7 +30,8 @@ export type ReconcileResult = { ok: true; refunded: number; jobIds: string[] } |
 
 export interface JobLifecycle {
   start(input: { userId: string; tool: string; cost: number; inputFileIds: string[]; params: Record<string, unknown> | null; ttlSeconds: number }): Promise<StartResult>;
-  complete(jobId: string, outputFileId: string): Promise<CompleteResult>;
+  /** outputFileId null = result is not a file (JSON answer, chat reply). Needs migration 0013. */
+  complete(jobId: string, outputFileId: string | null): Promise<CompleteResult>;
   fail(jobId: string, code: string, publicMessage: string): Promise<FailResult>;
   reconcile(opts?: { limit?: number; jobId?: string }): Promise<ReconcileResult>;
 }

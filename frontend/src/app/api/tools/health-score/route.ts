@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { debitCredits, refundCredits } from "@/lib/credits";
+import { downloadUpload, runJob } from "@/lib/jobs/run-file-tool";
 import { healthScorePdf } from "@/lib/tools/health-score";
+
+export const runtime = "nodejs";
+// OpenAI calls time out at 240 s; the job expires at maxDuration + grace.
+export const maxDuration = 300;
 
 const CREDIT_COST = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -44,63 +48,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const debit = await debitCredits(user.id, CREDIT_COST, "health-score", fileId);
-  if (!debit.ok) {
-    return NextResponse.json(
-      { error: debit.error === "insufficient_credits" ? "Insufficient credits" : "Credit error" },
-      { status: 402 }
-    );
-  }
-
-  const { data: job, error: jobError } = await service
-    .from("tool_jobs")
-    .insert({
-      user_id: user.id,
-      tool_slug: "health-score",
-      input_file_ids: [fileId],
-      status: "processing",
-      credits_charged: CREDIT_COST,
-      started_at: new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (jobError || !job) {
-    await refundCredits(user.id, CREDIT_COST, "health_score_job_create_failed");
-    return NextResponse.json({ error: "Failed to create job" }, { status: 500 });
-  }
-
-  try {
-    const { data: blob, error: downloadError } = await service.storage
-      .from("uploads")
-      .download(file.storage_path);
-
-    if (downloadError || !blob) throw new Error("Failed to download file");
-
-    const pdfBuffer = await blob.arrayBuffer();
-    const result = await healthScorePdf(pdfBuffer);
-
-    await service
-      .from("tool_jobs")
-      .update({
-        status: "done",
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", job.id);
-
-    return NextResponse.json({ jobId: job.id, status: "done", result }, { status: 200 });
-  } catch (err) {
-    await refundCredits(user.id, CREDIT_COST, "health_score_failed", job.id);
-    await service
-      .from("tool_jobs")
-      .update({
-        status: "failed",
-        error_message: String(err),
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", job.id);
-
-    console.error("[health-score]", err);
-    return NextResponse.json({ error: "Health score analysis failed" }, { status: 500 });
-  }
+  return runJob({
+    service, userId: user.id, tool: "health-score", cost: CREDIT_COST, inputFileIds: [fileId],
+    maxDurationSeconds: maxDuration,
+    failureMessage: "Health score analysis failed",
+    work: async (jobId) => {
+      const pdfBytes = await downloadUpload(service, file.storage_path);
+      const result = await healthScorePdf(pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength) as ArrayBuffer);
+      return {
+        outputFileId: null, // the result is returned in the response, not stored as a file
+        respond: () => NextResponse.json({ jobId, status: "done", result }, { status: 200 }),
+      };
+    },
+  });
 }
