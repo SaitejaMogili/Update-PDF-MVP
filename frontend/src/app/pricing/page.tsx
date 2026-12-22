@@ -149,6 +149,10 @@ export default function PricingPage() {
           <div>
             <p className="font-semibold text-slate-900">Are my files safe?</p>
             <p className="mt-1 text-slate-500">{PRICING_NOTICE}</p>
+            <p className="mt-1 text-slate-500">
+              Full details are in our <Link href="/privacy" className="underline">Privacy Policy</Link> and{" "}
+              <Link href="/terms" className="underline">Terms of Service</Link>.
+            </p>
           </div>
         </div>
       </div>

@@ -31,7 +31,8 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - ⬜ Pull request reviewed and merged (founder)
 - ✅ CI on every PR (type-check, lint, tests, build, audit, secret scan) — ⬜ enable GitHub "Dependency graph" so the dependency-review job can run
 - ✅ Dependency vulnerabilities fixed (BUG-049)
-- ✅ Retention notices accurate (BUG-048) — ⬜ **Privacy policy + Terms pages** (BUG-011; `/privacy` linked from sign-up is a 404) — must cover processors, backups, Brain retention (docs/PRIVACY_DATA_LIFECYCLE.md)
+- ✅ Retention notices accurate (BUG-048) — ✅ Privacy policy + Terms pages drafted (BUG-011) — ⬜ **fill in operator, address, contact email, governing law in `frontend/src/lib/config/legal.ts`, lawyer review, then set `reviewed: true`** (the "Draft" notice disappears)
+- ⬜ Account deletion cancels or blocks an active subscription (BUG-050)
 - ⬜ Staging project + preview (docs/STAGING_SETUP.md) — ⬜ signed-in smoke test (docs/SMOKE_TEST_CHECKLIST.md)
 - ⬜ Account deletion works in production (needs 0016, BUG-046)
 - ⬜ Deploy order: migrations 0011–0016 **before** the app code (new code needs `start_tool_job`; old code keeps working after the migrations)
@@ -53,7 +54,7 @@ Status as of 2026-12-22. ✅ done · ⬜ to do · 🔒 needs founder action
 - 🔒 Decide final pricing ($19/$49 credits vs $7.99/$14.99/$29.99)
 
 ## Gate 4 — Legal, privacy, SEO
-- ⬜ `/privacy` and `/terms` pages (BUG-011) — 🔒 founder/legal review of wording
+- 🟡 `/privacy` and `/terms` pages built (BUG-011) — 🔒 founder details + legal review of wording
 - ⬜ Cookie/analytics consent if analytics added
 - ⬜ `sitemap.xml`, `robots.txt`, per-tool titles/descriptions, Open Graph images
 - ⬜ Decide guest access: public tool pages (needed for SEO + ads) vs login-only beta

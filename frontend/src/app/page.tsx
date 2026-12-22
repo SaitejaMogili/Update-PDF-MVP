@@ -385,6 +385,8 @@ export default function HomePage() {
             <Link href="/pricing" className="hover:text-slate-600 transition-colors">Pricing</Link>
             <Link href="/login" className="hover:text-slate-600 transition-colors">Login</Link>
             <Link href="/signup" className="hover:text-slate-600 transition-colors">Sign up</Link>
+            <Link href="/privacy" className="hover:text-slate-600 transition-colors">Privacy</Link>
+            <Link href="/terms" className="hover:text-slate-600 transition-colors">Terms</Link>
           </nav>
         </div>
       </footer>

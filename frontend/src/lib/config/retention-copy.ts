@@ -17,6 +17,14 @@ export const RETENTION_COPY = {
   deletedWithinHours: 48,
   /** Days a Chat with PDF conversation and its text index are kept. */
   chatDays: 30,
+  /** Days the raw PDF of a Brain document is kept (= BRAIN_FILE_RETENTION_DAYS default). */
+  brainFileDays: 30,
+  /**
+   * Upper bound, in days, before deleted data is gone from database backups.
+   * Supabase keeps daily backups for 7 (Pro) or 14 (Team) days and point-in-time
+   * recovery for up to 28; 30 covers all of these. Re-check if the plan changes.
+   */
+  backupDays: 30,
 } as const;
 
 /** Standard tools (files only, no AI). */
