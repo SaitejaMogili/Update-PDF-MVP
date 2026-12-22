@@ -52,6 +52,28 @@ export async function loadUserPdf(
   return f;
 }
 
+/**
+ * Load several files the user owns, in the order requested. Returns the rows or a ready
+ * 404 (missing / not theirs). Runs before any credits are charged.
+ */
+export async function loadUserFiles(
+  service: ServiceClientLike,
+  userId: string,
+  fileIds: string[],
+  notFoundMessage = "One or more files not found",
+): Promise<UserFile[] | NextResponse> {
+  const { data, error } = await service
+    .from("files")
+    .select("id, storage_path, filename, size_bytes, mime_type")
+    .in("id", fileIds)
+    .eq("user_id", userId);
+  const rows = (data ?? []) as UserFile[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = fileIds.map((id) => byId.get(id));
+  if (error || ordered.some((r) => !r)) return NextResponse.json({ error: notFoundMessage }, { status: 404 });
+  return ordered as UserFile[];
+}
+
 /** Download an uploaded file's bytes from Storage. */
 export async function downloadUpload(service: ServiceClientLike, storagePath: string): Promise<Uint8Array> {
   const { data, error } = await service.storage.from("uploads").download(storagePath);

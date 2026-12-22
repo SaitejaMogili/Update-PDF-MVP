@@ -31,12 +31,12 @@ export async function createHarness(): Promise<Harness> {
   const rpc = pgliteRpc(db);
 
   const from = (table: string) => {
-    const filters: Array<[string, unknown]> = [];
+    const filters: Array<(r: Row) => boolean> = [];
     let op: "select" | "insert" | "update" | "delete" = "select";
     let payload: Row | null = null;
     let wantsRow = false;
     const rows = () => (h.tables[table] ??= []);
-    const matching = () => rows().filter((r) => filters.every(([k, v]) => r[k] === v));
+    const matching = () => rows().filter((r) => filters.every((f) => f(r)));
 
     const run = async (): Promise<{ data: unknown; error: unknown }> => {
       if (op === "insert") {
@@ -68,8 +68,8 @@ export async function createHarness(): Promise<Harness> {
       insert: (r: Row) => { op = "insert"; payload = r; return q; },
       update: (r: Row) => { op = "update"; payload = r; return q; },
       delete: () => { op = "delete"; return q; },
-      eq: (k: string, v: unknown) => { filters.push([k, v]); return q; },
-      in: () => q,
+      eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
+      in: (k: string, vals: unknown[]) => { filters.push((r) => vals.includes(r[k])); return q; },
       not: () => q,
       order: () => q,
       limit: () => q,
@@ -98,10 +98,18 @@ export async function createHarness(): Promise<Harness> {
 }
 
 /** A user's PDF upload, present in the files table and in storage. */
-export function seedPdf(h: Harness, userId = USER_A, id = FILE_ID) {
-  const path = `${userId}/${id}.pdf`;
-  (h.tables.files ??= []).push({ id, user_id: userId, storage_path: path, filename: "Report.pdf", size_bytes: 1000, mime_type: "application/pdf" });
-  h.storage[`uploads/${path}`] = new TextEncoder().encode("%PDF-1.7 synthetic");
+export function seedPdf(h: Harness, userId = USER_A, id = FILE_ID, bytes: Uint8Array = new TextEncoder().encode("%PDF-1.7 synthetic"),
+  filename = "Report.pdf", mime = "application/pdf") {
+  const path = `${userId}/${id}`;
+  (h.tables.files ??= []).push({ id, user_id: userId, storage_path: path, filename, size_bytes: bytes.length, mime_type: mime });
+  h.storage[`uploads/${path}`] = bytes;
+}
+
+/** The stored output of a finished job. */
+export async function outputOf(h: Harness, jobId: string): Promise<{ bytes: Uint8Array; filename: string }> {
+  const r = await h.db.query<{ output_file_id: string }>(`select output_file_id from public.tool_jobs where id = $1`, [jobId]);
+  const row = (h.tables.files ?? []).find((f) => f.id === r.rows[0].output_file_id)!;
+  return { bytes: h.storage[`outputs/${row.storage_path}`], filename: String(row.filename) };
 }
 
 export async function lastJob(h: Harness, tool: string) {
