@@ -107,6 +107,16 @@ Restore Compress, PDF→Word, Fill Form, Edit, PDF→JPG/PNG, PDF→Text; make p
 ### Checks
 - 308 tests pass (241 kept; 2 runner cases adapted to the new lifecycle; 67 new incl. 42 real-SQL), 14 real-PDF.co skipped. tsc clean; lint unchanged (4 errors / 5 warnings, old pages); build passes.
 
+## 2026-12-22 — Day 1 (cont.): BUG-041 — every charging route on the job lifecycle
+### Done
+- Inventory of the 21 remaining charging routes (docs/CHARGING_ROUTES_INVENTORY.md).
+- Batch 1 (AI, `3f2bc8f`): `runJob` (generic lifecycle; `runFileTool` now wraps it) for summarize, health score, translate, voice-to-doc; `chargedStream` for chat and Brain chat (charged only when answer streamed + saved; provider errors, rate limits, save failures, client disconnects refunded; provider aborted on disconnect). Migration 0013: jobs without an output file. OpenAI 240 s timeout; AI errors → clear "not charged" messages. Chat jobs hidden from dashboard.
+- Batch 2 (page tools, `9c52b70`): 11 local tools on `runFileTool`, same names/costs/messages.
+- Batch 3 (finance, `3502efb`): cheque, invoice, invoice-from-draft, template render on `runJob`; history rows written only after the charge is final.
+- Review: scheduler docs re-checked; every lifecycle route has an explicit maxDuration; found and fixed BUG-042 (direct output reads after refund) with migration 0014; test flakiness fixed (BUG-043).
+### Checks
+- See final commit: full suite, tsc, lint, build.
+
 ## Template for each session
 
 ```

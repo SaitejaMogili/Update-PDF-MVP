@@ -69,7 +69,7 @@
 
 > **Costs:** see [PDF_TOOLS_COSTS.md](PDF_TOOLS_COSTS.md) — every PDF.co tool costs ≈ $0.014 per run, more than a 1-credit charge earns on any plan.
 
-> **Credits safety (2026-12-22, BUG-039):** the 8 PDF.co/text tools on the shared runner (compress, JPG, PNG, text, edit, fill form, OCR, protect) now create the job and charge in one database transaction and are refunded automatically if the server is killed. Needs migration 0012 applied. Other charging tools: BUG-041.
+> **Credits safety (2026-12-22, BUG-039/041):** **every** charging tool (29 routes: PDF tools, page tools, AI tools incl. streamed chat, cheque, invoices, templates) creates its job and charge in one database transaction and is refunded automatically — exactly once — if it fails or the server is killed. Chat answers are charged only once fully streamed and saved. Needs migrations 0012–0014 applied. See docs/CHARGING_ROUTES_INVENTORY.md.
 
 ## 3. OCR & editing
 

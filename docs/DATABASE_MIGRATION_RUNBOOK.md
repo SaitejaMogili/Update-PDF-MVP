@@ -169,3 +169,28 @@ Follow the steps at the top of `supabase/rollbacks/0012_job_credit_reconciliatio
 
 ## Tested (isolated PGlite, no live database)
 `frontend/tests/db/job-reconciliation.test.ts` — 41 tests on the real SQL: compatibility with 0009/0010/0011, permissions, atomic start, transaction failures, exactly-once refund, unique indexes, concurrent complete/fail/reconcile, expiry, late results, backlog recovery. Not covered: pg_cron itself (not available in PGlite) and true multi-connection parallelism.
+
+---
+
+# Migrations 0013 and 0014 (BUG-041)
+
+**Not applied.** Apply in order after 0012, in the same maintenance window, **before** deploying the BUG-041 app code.
+
+| Migration | Change | Risk | Rollback |
+|---|---|---|---|
+| `0013_jobs_without_output.sql` | `complete_tool_job` accepts `p_output_file_id = null` (AI summary/health score, chat answers). A non-null output must still be the user's own file. | Low — replaces one function, same signature and grants | `supabase/rollbacks/0013_jobs_without_output.down.sql` (deploy older app code first) |
+| `0014_outputs_signed_urls_only.sql` | Drops storage policy "users read own outputs" — outputs only via server-signed URLs | Low — no client code reads outputs directly (checked) | `supabase/rollbacks/0014_outputs_signed_urls_only.down.sql` (re-opens BUG-042) |
+
+## Verify
+```sql
+select public.complete_tool_job(gen_random_uuid(), null);   -- {"ok": false, "error": "not_found"} (accepts null)
+select policyname from pg_policies where schemaname='storage' and tablename='objects';  -- no "users read own outputs"
+```
+Then: run Summarize once (job `done`, `output_file_id` null, one `job_charge:summarize` ledger row) and open one tool's download link (still works — signed URL).
+
+## Deploy order
+1. Backup. 2. Apply 0012 → 0013 → 0014. 3. Deploy app code. 4. Set `CRON_SECRET` (≥ 32 chars). 5. Optional pg_cron script.
+Old app code keeps working after the migrations (it uses the service role and the old functions); the new app code **does not** work before them (tools answer 503 "couldn't start this job — not charged").
+
+## Tested (isolated PGlite)
+`tests/db/jobs-without-output.test.ts` (0013 before/after, ownership, expiry, permissions, rollback) and `tests/db/outputs-policy.test.ts` (0014 before/after, uploads unaffected, rollback).

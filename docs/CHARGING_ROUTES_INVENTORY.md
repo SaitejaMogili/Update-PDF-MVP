@@ -1,5 +1,14 @@
 # Charging routes inventory (BUG-041) — 2026-12-22
 
+> **Status: all 21 migrated (BUG-041 resolved in code).** Batch 1 AI `3f2bc8f`, batch 2 page tools `9c52b70`, batch 3 finance/templates `3502efb`. All 29 charging routes now use the durable lifecycle with an explicit `maxDuration`. No route calls `debit_credits`/`refund_credits` directly. Needs migrations 0012 + 0013 (+ 0014) applied before deploy.
+
+| Batch | Routes | Helper | maxDuration | Tests |
+|---|---|---|---|---|
+| 1 — AI | chat, brain chat | `chargedStream` | 300 | tests/routes/ai-routes.test.ts |
+| 1 — AI | summarize, health-score, translate, voice-to-doc | `runJob` | 300 | same |
+| 2 — page tools | merge, split, rotate, delete/extract/duplicate/reorder pages, add blank page, page numbers, watermark, jpg-to-pdf | `runFileTool` | 60 | tests/routes/page-tools.test.ts |
+| 3 — finance | cheque, invoice, invoices/{id}/generate, templates/{slug}/render | `runJob` | 60 | tests/routes/finance-templates.test.ts |
+
 Every API route that spends user credits. Already on the durable lifecycle before BUG-041 (migration 0012): compress, pdf-to-jpg, pdf-to-png, pdf-to-text, edit, fill-form, ocr, protect (8 routes).
 
 **Old pattern (all 21 below):** `debit_credits` → (sometimes) insert `tool_jobs` → work → refund in app code. If the server is killed after the debit, the credits are lost and the job (if any) stays `processing` forever. Several also refund **without a job reference**, save raw error text (`String(err)`) to the job row, and `console.error` the raw error.
